@@ -1,0 +1,326 @@
+import type { DesignDocument, DesignNode } from '@craftpad/shared';
+
+export interface WorldBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type HandleName = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+export interface SnapGuide {
+  orientation: 'vertical' | 'horizontal';
+  position: number;
+  start: number;
+  end: number;
+}
+
+export function getAbsoluteBounds(
+  nodes: Record<string, DesignNode>,
+  nodeId: string,
+): WorldBox | null {
+  const node = nodes[nodeId];
+  if (!node) return null;
+  let x = node.x;
+  let y = node.y;
+  let parentId = node.parentId;
+  const visited = new Set<string>([nodeId]);
+  while (parentId && nodes[parentId] && !visited.has(parentId)) {
+    visited.add(parentId);
+    const parent = nodes[parentId];
+    x += parent.x;
+    y += parent.y;
+    parentId = parent.parentId;
+  }
+  return { x, y, width: node.width, height: node.height };
+}
+
+export function screenToWorld(
+  sx: number,
+  sy: number,
+  pan: { x: number; y: number },
+  zoom: number,
+): { x: number; y: number } {
+  return {
+    x: (sx - pan.x) / zoom,
+    y: (sy - pan.y) / zoom,
+  };
+}
+
+export function worldToScreen(
+  wx: number,
+  wy: number,
+  pan: { x: number; y: number },
+  zoom: number,
+): { x: number; y: number } {
+  return {
+    x: wx * zoom + pan.x,
+    y: wy * zoom + pan.y,
+  };
+}
+
+export function hitTestPage(
+  doc: DesignDocument,
+  pageId: string,
+  wx: number,
+  wy: number,
+): string | null {
+  const page = doc.pages.find((p) => p.id === pageId);
+  if (!page) return null;
+
+  const checkNode = (nodeId: string, offsetX: number, offsetY: number): string | null => {
+    const node = doc.nodes[nodeId];
+    if (!node || !node.visible) return null;
+
+    const absX = offsetX + node.x;
+    const absY = offsetY + node.y;
+
+    if (node.children && node.children.length > 0) {
+      const insideFrame =
+        wx >= absX && wx <= absX + node.width && wy >= absY && wy <= absY + node.height;
+      if (!node.clipsContent || insideFrame) {
+        for (let i = node.children.length - 1; i >= 0; i--) {
+          const hit = checkNode(node.children[i], absX, absY);
+          if (hit) return hit;
+        }
+      }
+    }
+
+    if (node.locked) return null;
+
+    if (node.type === 'line') {
+      const dist = pointToSegmentDistance(wx, wy, absX, absY, absX + node.width, absY + node.height);
+      return dist <= 8 ? node.id : null;
+    }
+
+    if (node.type === 'path' && node.points && node.points.length > 0) {
+      for (let i = 0; i < node.points.length - 1; i++) {
+        const a = node.points[i];
+        const b = node.points[i + 1];
+        if (pointToSegmentDistance(wx, wy, absX + a.x, absY + a.y, absX + b.x, absY + b.y) <= 8) {
+          return node.id;
+        }
+      }
+    }
+
+    if (wx >= absX && wx <= absX + node.width && wy >= absY && wy <= absY + node.height) {
+      return node.id;
+    }
+
+    return null;
+  };
+
+  for (let i = page.rootIds.length - 1; i >= 0; i--) {
+    const hit = checkNode(page.rootIds[i], 0, 0);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function pointToSegmentDistance(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+export function getHandlePositions(box: WorldBox): Record<HandleName, { x: number; y: number }> {
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const r = box.x + box.width;
+  const b = box.y + box.height;
+  return {
+    nw: { x: box.x, y: box.y },
+    n: { x: cx, y: box.y },
+    ne: { x: r, y: box.y },
+    e: { x: r, y: cy },
+    se: { x: r, y: b },
+    s: { x: cx, y: b },
+    sw: { x: box.x, y: b },
+    w: { x: box.x, y: cy },
+  };
+}
+
+export function hitTestResizeHandle(
+  box: WorldBox,
+  wx: number,
+  wy: number,
+  zoom: number,
+): HandleName | null {
+  const threshold = 7 / zoom;
+  const handles = getHandlePositions(box);
+  for (const [name, pt] of Object.entries(handles) as Array<[HandleName, { x: number; y: number }]>) {
+    if (Math.abs(wx - pt.x) <= threshold && Math.abs(wy - pt.y) <= threshold) {
+      return name;
+    }
+  }
+  return null;
+}
+
+export function computeSnapGuides(
+  movingBox: WorldBox,
+  siblings: WorldBox[],
+  tolerance = 6,
+): { dx: number; dy: number; guides: SnapGuide[] } {
+  const guides: SnapGuide[] = [];
+  let bestDx = 0;
+  let minAbsDx = tolerance + 1;
+  let bestDy = 0;
+  let minAbsDy = tolerance + 1;
+
+  const mx = [movingBox.x, movingBox.x + movingBox.width / 2, movingBox.x + movingBox.width];
+  const my = [movingBox.y, movingBox.y + movingBox.height / 2, movingBox.y + movingBox.height];
+
+  for (const sib of siblings) {
+    const sx = [sib.x, sib.x + sib.width / 2, sib.x + sib.width];
+    const sy = [sib.y, sib.y + sib.height / 2, sib.y + sib.height];
+
+    for (const a of mx) {
+      for (const b of sx) {
+        const diff = b - a;
+        if (Math.abs(diff) < minAbsDx) {
+          minAbsDx = Math.abs(diff);
+          bestDx = diff;
+        }
+      }
+    }
+
+    for (const a of my) {
+      for (const b of sy) {
+        const diff = b - a;
+        if (Math.abs(diff) < minAbsDy) {
+          minAbsDy = Math.abs(diff);
+          bestDy = diff;
+        }
+      }
+    }
+  }
+
+  const dx = minAbsDx <= tolerance ? bestDx : 0;
+  const dy = minAbsDy <= tolerance ? bestDy : 0;
+
+  const snappedBox: WorldBox = {
+    x: movingBox.x + dx,
+    y: movingBox.y + dy,
+    width: movingBox.width,
+    height: movingBox.height,
+  };
+
+  for (const sib of siblings) {
+    const sx = [sib.x, sib.x + sib.width / 2, sib.x + sib.width];
+    const mxSnapped = [
+      snappedBox.x,
+      snappedBox.x + snappedBox.width / 2,
+      snappedBox.x + snappedBox.width,
+    ];
+    for (const a of mxSnapped) {
+      if (sx.some((b) => Math.abs(a - b) < 0.5)) {
+        guides.push({
+          orientation: 'vertical',
+          position: a,
+          start: Math.min(snappedBox.y, sib.y) - 16,
+          end: Math.max(snappedBox.y + snappedBox.height, sib.y + sib.height) + 16,
+        });
+      }
+    }
+
+    const sy = [sib.y, sib.y + sib.height / 2, sib.y + sib.height];
+    const mySnapped = [
+      snappedBox.y,
+      snappedBox.y + snappedBox.height / 2,
+      snappedBox.y + snappedBox.height,
+    ];
+    for (const a of mySnapped) {
+      if (sy.some((b) => Math.abs(a - b) < 0.5)) {
+        guides.push({
+          orientation: 'horizontal',
+          position: a,
+          start: Math.min(snappedBox.x, sib.x) - 16,
+          end: Math.max(snappedBox.x + snappedBox.width, sib.x + sib.width) + 16,
+        });
+      }
+    }
+  }
+
+  return { dx, dy, guides };
+}
+
+export function computeAutoLayoutPatches(
+  nodes: Record<string, DesignNode>,
+  containerId: string,
+): Array<{ nodeId: string; patch: Partial<DesignNode> }> {
+  const container = nodes[containerId];
+  if (!container || !container.layoutMode || container.layoutMode === 'none') return [];
+  const childIds = container.children ?? [];
+  const children = childIds.map((id) => nodes[id]).filter((n): n is DesignNode => Boolean(n));
+  if (children.length === 0) return [];
+
+  const padTop = container.paddingTop ?? 16;
+  const padRight = container.paddingRight ?? 16;
+  const padBottom = container.paddingBottom ?? 16;
+  const padLeft = container.paddingLeft ?? 16;
+  const gap = container.itemSpacing ?? 12;
+  const align = container.counterAxisAlign ?? 'start';
+  const isRow = container.layoutMode === 'horizontal';
+
+  const patches: Array<{ nodeId: string; patch: Partial<DesignNode> }> = [];
+  let cursor = isRow ? padLeft : padTop;
+  let maxCross = 0;
+
+  for (const child of children) {
+    maxCross = Math.max(maxCross, isRow ? child.height : child.width);
+  }
+
+  const innerCross = isRow
+    ? Math.max(maxCross, container.height - padTop - padBottom)
+    : Math.max(maxCross, container.width - padLeft - padRight);
+
+  for (const child of children) {
+    let crossPos = isRow ? padTop : padLeft;
+    const childCross = isRow ? child.height : child.width;
+    if (align === 'center') {
+      crossPos += (innerCross - childCross) / 2;
+    } else if (align === 'end') {
+      crossPos += innerCross - childCross;
+    }
+
+    if (isRow) {
+      patches.push({ nodeId: child.id, patch: { x: Math.round(cursor), y: Math.round(crossPos) } });
+      cursor += child.width + gap;
+    } else {
+      patches.push({ nodeId: child.id, patch: { x: Math.round(crossPos), y: Math.round(cursor) } });
+      cursor += child.height + gap;
+    }
+  }
+
+  const totalMain = cursor - gap + (isRow ? padRight : padBottom);
+  if (isRow) {
+    patches.push({
+      nodeId: container.id,
+      patch: {
+        width: Math.max(container.width, Math.round(totalMain)),
+        height: Math.max(container.height, Math.round(maxCross + padTop + padBottom)),
+      },
+    });
+  } else {
+    patches.push({
+      nodeId: container.id,
+      patch: {
+        width: Math.max(container.width, Math.round(maxCross + padLeft + padRight)),
+        height: Math.max(container.height, Math.round(totalMain)),
+      },
+    });
+  }
+
+  return patches;
+}

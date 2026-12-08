@@ -1,0 +1,27 @@
+{
+  "name": "craftpad-design",
+  "version": "1.0.0",
+  "private": true,
+  "description": "craftPadDesign — Design. Create. Collaborate. Collaborative UI/UX design platform and desktop app.",
+  "workspaces": [
+    "shared",
+    "server",
+    "client",
+    "desktop"
+  ],
+  "scripts": {
+    "build:shared": "npm --workspace=shared run build",
+    "build:server": "npm run build:shared && npm --workspace=server run build",
+    "build:client": "npm run build:shared && npm --workspace=client run build",
+    "build:desktop": "npm run build:server && npm run build:client && npm --workspace=desktop run build",
+    "build": "npm run build:desktop",
+    "dev:server": "npm --workspace=server run dev",
+    "dev:client": "npm --workspace=client run dev",
+    "desktop": "npm run build:desktop && npm --workspace=desktop run start",
+    "package:mac": "npm run build:desktop && npm --workspace=desktop run package:mac",
+    "test": "npm run build:shared && npm --workspace=server test && npm --workspace=client test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

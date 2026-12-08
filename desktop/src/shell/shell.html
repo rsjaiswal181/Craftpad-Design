@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="color-scheme" content="dark" />
+    <title>craftPadDesign Shell</title>
+    <link rel="stylesheet" href="./shell.css" />
+  </head>
+  <body>
+    <header class="shell-bar">
+      <div class="brand-pill">craftPadDesign</div>
+      <div id="tab-strip" class="tab-strip" role="tablist" aria-label="Open Design Tabs"></div>
+      <button id="new-tab-btn" type="button" class="new-tab-btn" aria-label="New Tab">+</button>
+    </header>
+    <script>
+      const strip = document.getElementById('tab-strip');
+      const newTabBtn = document.getElementById('new-tab-btn');
+
+      function render(state) {
+        strip.innerHTML = '';
+        for (const tab of state.tabs || []) {
+          const item = document.createElement('div');
+          item.className = 'tab-item' + (tab.id === state.activeTabId ? ' active' : '');
+          item.role = 'tab';
+          item.ariaSelected = String(tab.id === state.activeTabId);
+
+          const label = document.createElement('button');
+          label.type = 'button';
+          label.className = 'tab-label';
+          label.textContent = tab.title;
+          label.addEventListener('click', () => window.craftPadDesktopTabs.activateTab(tab.id));
+
+          const close = document.createElement('button');
+          close.type = 'button';
+          close.className = 'tab-close';
+          close.textContent = '×';
+          close.setAttribute('aria-label', 'Close ' + tab.title);
+          close.addEventListener('click', (e) => {
+            e.stopPropagation();
+            window.craftPadDesktopTabs.closeTab(tab.id);
+          });
+
+          item.append(label, close);
+          strip.append(item);
+        }
+      }
+
+      newTabBtn.addEventListener('click', () => window.craftPadDesktopTabs.newTab());
+      window.craftPadDesktopTabs.getTabs().then(render);
+      window.craftPadDesktopTabs.onTabsUpdated(render);
+    </script>
+  </body>
+</html>

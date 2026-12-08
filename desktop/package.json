@@ -1,0 +1,58 @@
+{
+  "name": "@craftpad/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "craftPadDesign Desktop Application — Design. Create. Collaborate.",
+  "author": "Ram Sagar Jaiswal",
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "start": "electron .",
+    "package:mac": "node scripts/package-mac.mjs"
+  },
+  "build": {
+    "appId": "com.craftpad.design",
+    "productName": "craftPadDesign",
+    "electronVersion": "35.7.5",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "craftpad",
+        "name": "craftPadDesign Document",
+        "role": "Editor"
+      }
+    ],
+    "protocols": [
+      {
+        "name": "craftPadDesign",
+        "schemes": [
+          "craftpad"
+        ]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.graphics-design",
+      "target": [
+        "dir"
+      ]
+    }
+  },
+  "dependencies": {
+    "@craftpad/server": "*",
+    "@craftpad/shared": "*"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@types/node": "^22.13.10",
+    "electron": "35.7.5",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.8.2"
+  }
+}
