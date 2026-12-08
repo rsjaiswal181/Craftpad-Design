@@ -12,10 +12,10 @@ craftPadDesign is a collaborative UI/UX design platform and cross-platform deskt
 
 ## Download craftPadDesign
 
-Official installers for **craftPadDesign v1.0.0** are published on the [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.0) page:
+Official installers for **craftPadDesign v1.0.1** are published on the [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.1) page:
 
-- **Download for macOS (Apple Silicon & Intel Universal):** [craftPadDesign-macOS.dmg](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.0/craftPadDesign-macOS.dmg)
-- **Download for Windows (64-bit Installer):** [craftPadDesign-Windows-Setup.exe](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.0/craftPadDesign-Windows-Setup.exe)
+- **Download for macOS (Apple Silicon & Intel Universal):** [craftPadDesign-macOS.dmg](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.1/craftPadDesign-macOS.dmg)
+- **Download for Windows (64-bit Installer):** [craftPadDesign-Windows-Setup.exe](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.1/craftPadDesign-Windows-Setup.exe)
 
 ### Installation Notes
 - **macOS (`craftPadDesign-macOS.dmg`):** Open the DMG and drag **craftPadDesign** into **Applications**. Because this release is unsigned (not notarized with an Apple Developer ID), right-click **craftPadDesign.app → Open** on first launch.

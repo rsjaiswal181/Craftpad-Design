@@ -42,9 +42,13 @@ if (!existsSync(exePath)) {
 
 const nsisCandidates = [
   process.env.MAKENSIS_PATH,
+  ...(process.platform === 'win32'
+    ? [
+        'C:\\Program Files (x86)\\NSIS\\makensis.exe',
+        'C:\\Program Files\\NSIS\\makensis.exe',
+      ]
+    : []),
   'makensis',
-  'C:\\Program Files (x86)\\NSIS\\makensis.exe',
-  'C:\\Program Files\\NSIS\\makensis.exe',
 ].filter(Boolean);
 
 const makensis = nsisCandidates.find((cmd) => {
@@ -62,9 +66,9 @@ const nsiScript = resolve(desktopRoot, 'scripts/installer.nsi');
 execFileSync(
   makensis,
   [
-    `/DAPP_DIR=${winAppDir}`,
-    `/DICON_FILE=${resolve(desktopRoot, 'assets/icon.ico')}`,
-    `/DOUT_FILE=${outInstaller}`,
+    `-DAPP_DIR=${winAppDir}`,
+    `-DICON_FILE=${resolve(desktopRoot, 'assets/icon.ico')}`,
+    `-DOUT_FILE=${outInstaller}`,
     nsiScript,
   ],
   { stdio: 'inherit' },

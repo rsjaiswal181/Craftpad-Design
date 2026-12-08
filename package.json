@@ -1,6 +1,6 @@
 {
   "name": "craftpad-design",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "craftPadDesign — Design. Create. Collaborate. Collaborative UI/UX design platform and desktop app.",
   "workspaces": [
