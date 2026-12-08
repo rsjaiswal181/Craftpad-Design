@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { basename, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   app,
   BaseWindow,
@@ -55,7 +57,11 @@ async function bootLocalServer(): Promise<void> {
       close: () => Promise<void>;
     }>;
   }>;
-  const mod = await dynamicImport('@craftpad/server');
+  // Resolve the packaged server entry to an absolute file URL so that dynamic
+  // import works regardless of the process working directory (Finder launches
+  // GUI apps with cwd "/"). `new Function` keeps it a real runtime import().
+  const serverEntry = createRequire(__filename).resolve('@craftpad/server');
+  const mod = await dynamicImport(pathToFileURL(serverEntry).href);
   const instance = await mod.startCraftPadServer({
     port: 0,
     host: '127.0.0.1',

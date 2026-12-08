@@ -1,7 +1,7 @@
 !include "MUI2.nsh"
 
 !define APP_NAME "craftPadDesign"
-!define APP_VERSION "1.0.2"
+!define APP_VERSION "1.0.3"
 !define COMPANY_NAME "craftPadDesign"
 !define EXE_NAME "craftPadDesign.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"

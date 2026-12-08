@@ -27,6 +27,7 @@ try {
     out: releaseDir,
     overwrite: true,
     asar: true,
+    prune: false,
     icon: resolve(desktopRoot, 'assets/icon.icns'),
     electronVersion,
     ...(electronZipDir ? { electronZipDir } : {}),
@@ -56,10 +57,15 @@ if (!existsSync(appBundle)) {
 await flipFuses(appBundle, {
   version: FuseVersion.V1,
   [FuseV1Options.RunAsNode]: false,
-  [FuseV1Options.EnableCookieEncryption]: true,
+  [FuseV1Options.EnableCookieEncryption]: false,
   [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
   [FuseV1Options.EnableNodeCliInspectArguments]: false,
   [FuseV1Options.OnlyLoadAppFromAsar]: true,
+});
+
+// Re-apply ad-hoc code signature after fuse modification (required by Apple Silicon macOS)
+execFileSync('codesign', ['--force', '--deep', '--sign', '-', appBundle], {
+  stdio: 'inherit',
 });
 
 // Assemble macOS DMG staging folder with Applications link and background asset
@@ -72,7 +78,10 @@ rmSync(rwDmg, { force: true });
 rmSync(finalDmg, { force: true });
 mkdirSync(join(dmgStage, '.background'), { recursive: true });
 
-cpSync(appBundle, join(dmgStage, 'craftPadDesign.app'), { recursive: true });
+cpSync(appBundle, join(dmgStage, 'craftPadDesign.app'), {
+  recursive: true,
+  verbatimSymlinks: true,
+});
 symlinkSync('/Applications', join(dmgStage, 'Applications'));
 const bgPath = resolve(desktopRoot, 'assets/dmg-background.png');
 if (existsSync(bgPath)) {

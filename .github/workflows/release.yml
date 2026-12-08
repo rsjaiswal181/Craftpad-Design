@@ -46,6 +46,11 @@ jobs:
           mkdir -p /tmp/craftpad-verify
           hdiutil attach desktop/release/craftPadDesign-macOS.dmg -mountpoint /tmp/craftpad-verify -nobrowse -readonly
           test -d "/tmp/craftpad-verify/craftPadDesign.app"
+          if find "/tmp/craftpad-verify/craftPadDesign.app" -type l -exec sh -c 'readlink "$1" | grep -q "^/"' _ {} \; -print -quit | grep -q .; then
+            echo "Error: app bundle contains absolute symlinks that break on user machines" >&2
+            exit 1
+          fi
+          codesign --verify --deep --strict "/tmp/craftpad-verify/craftPadDesign.app"
           lipo -info "/tmp/craftpad-verify/craftPadDesign.app/Contents/MacOS/craftPadDesign"
           hdiutil detach /tmp/craftpad-verify
       - uses: actions/upload-artifact@v4

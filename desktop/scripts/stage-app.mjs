@@ -21,6 +21,7 @@ export function stageDesktopApp(desktopRoot) {
         description: desktopPkg.description,
         author: desktopPkg.author,
         main: desktopPkg.main,
+        dependencies: desktopPkg.dependencies ?? {},
       },
       null,
       2,

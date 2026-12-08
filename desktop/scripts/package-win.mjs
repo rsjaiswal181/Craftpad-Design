@@ -23,6 +23,7 @@ try {
     out: releaseDir,
     overwrite: true,
     asar: true,
+    prune: false,
     icon: resolve(desktopRoot, 'assets/icon.ico'),
     electronVersion: electronPkg.version,
     win32metadata: {
