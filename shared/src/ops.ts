@@ -1,7 +1,15 @@
 import type { DesignDocument, DesignNode, DesignOperation } from './types.js';
 
-function cloneDoc(doc: DesignDocument): DesignDocument {
-  return structuredClone(doc);
+function cloneDocShallow(doc: DesignDocument): DesignDocument {
+  return {
+    ...doc,
+    version: doc.version + 1,
+    updatedAt: new Date().toISOString(),
+    pages: doc.pages.map((p) => ({ ...p })),
+    nodes: { ...doc.nodes },
+    components: { ...doc.components },
+    comments: doc.comments,
+  };
 }
 
 function collectSubtreeIds(nodes: Record<string, DesignNode>, id: string, out: Set<string>): void {
@@ -16,15 +24,13 @@ function collectSubtreeIds(nodes: Record<string, DesignNode>, id: string, out: S
 }
 
 export function applyOperation(doc: DesignDocument, op: DesignOperation): DesignDocument {
-  const next = cloneDoc(doc);
-  next.version += 1;
-  next.updatedAt = new Date().toISOString();
+  const next = cloneDocShallow(doc);
 
   switch (op.type) {
     case 'add_node': {
       next.nodes[op.node.id] = structuredClone(op.node);
       if (op.node.parentId && next.nodes[op.node.parentId]) {
-        const parent = next.nodes[op.node.parentId];
+        const parent = { ...next.nodes[op.node.parentId] };
         const list = parent.children ? [...parent.children] : [];
         if (!list.includes(op.node.id)) {
           if (op.index !== undefined && op.index >= 0 && op.index <= list.length) {
@@ -34,14 +40,17 @@ export function applyOperation(doc: DesignDocument, op: DesignOperation): Design
           }
           parent.children = list;
         }
+        next.nodes[op.node.parentId] = parent;
       } else {
-        const page = next.pages.find((p) => p.id === op.pageId);
-        if (page && !page.rootIds.includes(op.node.id)) {
-          if (op.index !== undefined && op.index >= 0 && op.index <= page.rootIds.length) {
-            page.rootIds.splice(op.index, 0, op.node.id);
+        const idx = next.pages.findIndex((p) => p.id === op.pageId);
+        if (idx !== -1 && !next.pages[idx].rootIds.includes(op.node.id)) {
+          const rootIds = [...next.pages[idx].rootIds];
+          if (op.index !== undefined && op.index >= 0 && op.index <= rootIds.length) {
+            rootIds.splice(op.index, 0, op.node.id);
           } else {
-            page.rootIds.push(op.node.id);
+            rootIds.push(op.node.id);
           }
+          next.pages[idx] = { ...next.pages[idx], rootIds };
         }
       }
       return next;
@@ -52,7 +61,7 @@ export function applyOperation(doc: DesignDocument, op: DesignOperation): Design
         next.nodes[n.id] = structuredClone(n);
       }
       if (op.parentId && next.nodes[op.parentId]) {
-        const parent = next.nodes[op.parentId];
+        const parent = { ...next.nodes[op.parentId] };
         const list = parent.children ? [...parent.children] : [];
         if (!list.includes(op.rootId)) {
           if (op.index !== undefined && op.index >= 0 && op.index <= list.length) {
@@ -62,14 +71,17 @@ export function applyOperation(doc: DesignDocument, op: DesignOperation): Design
           }
           parent.children = list;
         }
+        next.nodes[op.parentId] = parent;
       } else {
-        const page = next.pages.find((p) => p.id === op.pageId);
-        if (page && !page.rootIds.includes(op.rootId)) {
-          if (op.index !== undefined && op.index >= 0 && op.index <= page.rootIds.length) {
-            page.rootIds.splice(op.index, 0, op.rootId);
+        const idx = next.pages.findIndex((p) => p.id === op.pageId);
+        if (idx !== -1 && !next.pages[idx].rootIds.includes(op.rootId)) {
+          const rootIds = [...next.pages[idx].rootIds];
+          if (op.index !== undefined && op.index >= 0 && op.index <= rootIds.length) {
+            rootIds.splice(op.index, 0, op.rootId);
           } else {
-            page.rootIds.push(op.rootId);
+            rootIds.push(op.rootId);
           }
+          next.pages[idx] = { ...next.pages[idx], rootIds };
         }
       }
       return next;
@@ -100,14 +112,16 @@ export function applyOperation(doc: DesignDocument, op: DesignOperation): Design
       for (const id of op.nodeIds) {
         const node = next.nodes[id];
         if (node?.parentId && next.nodes[node.parentId]?.children) {
-          next.nodes[node.parentId].children = next.nodes[node.parentId].children!.filter(
-            (cid) => !toDelete.has(cid),
-          );
+          next.nodes[node.parentId] = {
+            ...next.nodes[node.parentId],
+            children: next.nodes[node.parentId].children!.filter((cid) => !toDelete.has(cid)),
+          };
         }
       }
-      for (const page of next.pages) {
-        page.rootIds = page.rootIds.filter((rid) => !toDelete.has(rid));
-      }
+      next.pages = next.pages.map((page) => ({
+        ...page,
+        rootIds: page.rootIds.filter((rid) => !toDelete.has(rid)),
+      }));
       for (const id of toDelete) {
         delete next.nodes[id];
         for (const [compId, comp] of Object.entries(next.components)) {
@@ -120,17 +134,23 @@ export function applyOperation(doc: DesignDocument, op: DesignOperation): Design
     }
 
     case 'reparent_node': {
-      const node = next.nodes[op.nodeId];
-      if (!node) return next;
+      const orig = next.nodes[op.nodeId];
+      if (!orig) return next;
+      const node = { ...orig };
+      next.nodes[op.nodeId] = node;
       const oldParentId = node.parentId;
       if (oldParentId && next.nodes[oldParentId]?.children) {
-        next.nodes[oldParentId].children = next.nodes[oldParentId].children!.filter(
-          (cid) => cid !== op.nodeId,
-        );
+        next.nodes[oldParentId] = {
+          ...next.nodes[oldParentId],
+          children: next.nodes[oldParentId].children!.filter((cid) => cid !== op.nodeId),
+        };
       } else {
-        const page = next.pages.find((p) => p.id === op.pageId);
-        if (page) {
-          page.rootIds = page.rootIds.filter((rid) => rid !== op.nodeId);
+        const pIdx = next.pages.findIndex((p) => p.id === op.pageId);
+        if (pIdx !== -1) {
+          next.pages[pIdx] = {
+            ...next.pages[pIdx],
+            rootIds: next.pages[pIdx].rootIds.filter((rid) => rid !== op.nodeId),
+          };
         }
       }
       node.parentId = op.newParentId;
@@ -138,20 +158,23 @@ export function applyOperation(doc: DesignDocument, op: DesignOperation): Design
       if (op.newY !== undefined) node.y = op.newY;
 
       if (op.newParentId && next.nodes[op.newParentId]) {
-        const parent = next.nodes[op.newParentId];
+        const parent = { ...next.nodes[op.newParentId] };
         const list = parent.children ? [...parent.children] : [];
         const idx =
           op.index !== undefined ? Math.max(0, Math.min(op.index, list.length)) : list.length;
         list.splice(idx, 0, op.nodeId);
         parent.children = list;
+        next.nodes[op.newParentId] = parent;
       } else {
-        const page = next.pages.find((p) => p.id === op.pageId);
-        if (page) {
+        const pIdx = next.pages.findIndex((p) => p.id === op.pageId);
+        if (pIdx !== -1) {
+          const rootIds = [...next.pages[pIdx].rootIds];
           const idx =
             op.index !== undefined
-              ? Math.max(0, Math.min(op.index, page.rootIds.length))
-              : page.rootIds.length;
-          page.rootIds.splice(idx, 0, op.nodeId);
+              ? Math.max(0, Math.min(op.index, rootIds.length))
+              : rootIds.length;
+          rootIds.splice(idx, 0, op.nodeId);
+          next.pages[pIdx] = { ...next.pages[pIdx], rootIds };
         }
       }
       return next;
@@ -159,35 +182,176 @@ export function applyOperation(doc: DesignDocument, op: DesignOperation): Design
 
     case 'add_page': {
       if (!next.pages.some((p) => p.id === op.page.id)) {
-        next.pages.push(structuredClone(op.page));
+        next.pages = [...next.pages, structuredClone(op.page)];
       }
       return next;
     }
 
     case 'rename_page': {
-      const page = next.pages.find((p) => p.id === op.pageId);
-      if (page) page.name = op.name;
+      next.pages = next.pages.map((p) => (p.id === op.pageId ? { ...p, name: op.name } : p));
       return next;
     }
 
     case 'create_component': {
       const node = next.nodes[op.nodeId];
       if (node) {
-        node.type = 'component';
-        node.componentId = op.component.id;
+        next.nodes[op.nodeId] = {
+          ...node,
+          type: 'component',
+          componentId: op.component.id,
+        };
         next.components[op.component.id] = structuredClone(op.component);
       }
       return next;
     }
 
+    case 'detach_instance': {
+      const inst = next.nodes[op.nodeId];
+      if (inst && inst.type === 'instance') {
+        const nextType = inst.children && inst.children.length > 0 ? 'frame' : 'rect';
+        const copy = { ...inst, type: nextType as DesignNode['type'] };
+        delete copy.componentId;
+        delete copy.overriddenFields;
+        next.nodes[op.nodeId] = copy;
+      }
+      return next;
+    }
+
+    case 'group_nodes': {
+      const validIds = op.nodeIds.filter((id) => Boolean(next.nodes[id]));
+      if (validIds.length < 2) return next;
+      const commonParentId = next.nodes[validIds[0]].parentId;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const id of validIds) {
+        const n = next.nodes[id];
+        minX = Math.min(minX, n.x);
+        minY = Math.min(minY, n.y);
+        maxX = Math.max(maxX, n.x + n.width);
+        maxY = Math.max(maxY, n.y + n.height);
+      }
+      const groupNode: DesignNode = {
+        id: op.groupId,
+        type: 'group',
+        name: op.name || 'Group',
+        parentId: commonParentId,
+        x: Math.round(minX),
+        y: Math.round(minY),
+        width: Math.max(1, Math.round(maxX - minX)),
+        height: Math.max(1, Math.round(maxY - minY)),
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [],
+        strokes: [],
+        effects: [],
+        children: [...validIds],
+      };
+      next.nodes[op.groupId] = groupNode;
+      for (const id of validIds) {
+        const child = next.nodes[id];
+        next.nodes[id] = {
+          ...child,
+          parentId: op.groupId,
+          x: Math.round(child.x - groupNode.x),
+          y: Math.round(child.y - groupNode.y),
+        };
+      }
+      const selectedSet = new Set(validIds);
+      if (commonParentId && next.nodes[commonParentId]?.children) {
+        const list = next.nodes[commonParentId].children!;
+        const firstIdx = Math.max(0, list.findIndex((cid) => selectedSet.has(cid)));
+        const filtered = list.filter((cid) => !selectedSet.has(cid));
+        filtered.splice(firstIdx, 0, op.groupId);
+        next.nodes[commonParentId] = { ...next.nodes[commonParentId], children: filtered };
+      } else {
+        const pIdx = next.pages.findIndex((p) => p.id === op.pageId);
+        if (pIdx !== -1) {
+          const list = next.pages[pIdx].rootIds;
+          const firstIdx = Math.max(0, list.findIndex((rid) => selectedSet.has(rid)));
+          const filtered = list.filter((rid) => !selectedSet.has(rid));
+          filtered.splice(firstIdx, 0, op.groupId);
+          next.pages[pIdx] = { ...next.pages[pIdx], rootIds: filtered };
+        }
+      }
+      return next;
+    }
+
+    case 'ungroup_node': {
+      const grp = next.nodes[op.groupId];
+      if (!grp || !grp.children || grp.children.length === 0) return next;
+      const parentId = grp.parentId;
+      const childIds = [...grp.children];
+      for (const cid of childIds) {
+        const c = next.nodes[cid];
+        if (c) {
+          next.nodes[cid] = {
+            ...c,
+            parentId,
+            x: Math.round(grp.x + c.x),
+            y: Math.round(grp.y + c.y),
+          };
+        }
+      }
+      if (parentId && next.nodes[parentId]?.children) {
+        const list = [...next.nodes[parentId].children!];
+        const idx = list.indexOf(op.groupId);
+        if (idx !== -1) list.splice(idx, 1, ...childIds);
+        next.nodes[parentId] = { ...next.nodes[parentId], children: list };
+      } else {
+        const pIdx = next.pages.findIndex((p) => p.id === op.pageId);
+        if (pIdx !== -1) {
+          const list = [...next.pages[pIdx].rootIds];
+          const idx = list.indexOf(op.groupId);
+          if (idx !== -1) list.splice(idx, 1, ...childIds);
+          next.pages[pIdx] = { ...next.pages[pIdx], rootIds: list };
+        }
+      }
+      delete next.nodes[op.groupId];
+      return next;
+    }
+
+    case 'reorder_layer': {
+      const node = next.nodes[op.nodeId];
+      if (!node) return next;
+      const swapInList = (arr: string[]): string[] => {
+        const list = [...arr];
+        const idx = list.indexOf(op.nodeId);
+        if (idx === -1) return list;
+        const targetIdx = op.direction === 'up' ? idx + 1 : idx - 1;
+        if (targetIdx < 0 || targetIdx >= list.length) return list;
+        [list[idx], list[targetIdx]] = [list[targetIdx], list[idx]];
+        return list;
+      };
+      if (node.parentId && next.nodes[node.parentId]?.children) {
+        next.nodes[node.parentId] = {
+          ...next.nodes[node.parentId],
+          children: swapInList(next.nodes[node.parentId].children!),
+        };
+      } else {
+        const pIdx = next.pages.findIndex((p) => p.id === op.pageId);
+        if (pIdx !== -1) {
+          next.pages[pIdx] = {
+            ...next.pages[pIdx],
+            rootIds: swapInList(next.pages[pIdx].rootIds),
+          };
+        }
+      }
+      return next;
+    }
+
     case 'add_comment': {
-      next.comments.push(structuredClone(op.comment));
+      next.comments = [...next.comments, structuredClone(op.comment)];
       return next;
     }
 
     case 'toggle_comment_resolved': {
-      const comment = next.comments.find((c) => c.id === op.commentId);
-      if (comment) comment.resolved = !comment.resolved;
+      next.comments = next.comments.map((c) =>
+        c.id === op.commentId ? { ...c, resolved: !c.resolved } : c,
+      );
       return next;
     }
 

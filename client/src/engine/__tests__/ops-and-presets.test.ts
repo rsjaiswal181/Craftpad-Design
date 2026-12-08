@@ -7,7 +7,7 @@ import {
   validateDesignDocument,
   validateDesignOperation,
 } from '@craftpad/shared';
-import { exportNodeToCss, exportPageToSvg } from '../export.js';
+import { buildPdfFromJpeg, exportNodeToCss, exportPageToSvg } from '../export.js';
 import {
   computeAutoLayoutPatches,
   computeSnapGuides,
@@ -266,5 +266,95 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
 
     expect(hitTestPage(doc, 'missing_page', 10, 10)).toBeNull();
     expect(validateDesignOperation({ type: 'unsupported_op' }).ok).toBe(false);
+  });
+
+  it('supports grouping, ungrouping, reordering, detaching, hug/fill auto-layout & PDF/polygon export', () => {
+    let doc = createEmptyDocument('doc_adv', 'Advanced');
+    const pageId = doc.activePageId;
+    const frameId = doc.pages[0].rootIds[0];
+
+    doc = applyOperation(doc, {
+      type: 'add_node',
+      pageId,
+      node: {
+        id: 'poly_1',
+        type: 'polygon',
+        name: 'Tri',
+        parentId: frameId,
+        x: 20,
+        y: 20,
+        width: 80,
+        height: 80,
+        sides: 3,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [{ type: 'solid', color: '#10b981', opacity: 1, visible: true }],
+        strokes: [],
+        effects: [],
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'add_node',
+      pageId,
+      node: {
+        id: 'star_1',
+        type: 'star',
+        name: 'BadgeStar',
+        parentId: frameId,
+        x: 140,
+        y: 30,
+        width: 60,
+        height: 60,
+        sides: 5,
+        innerRadiusRatio: 0.45,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [{ type: 'solid', color: '#f59e0b', opacity: 1, visible: true }],
+        strokes: [],
+        effects: [],
+      },
+    });
+
+    // Group & Ungroup
+    doc = applyOperation(doc, {
+      type: 'group_nodes',
+      pageId,
+      groupId: 'grp_mix',
+      name: 'ShapesGroup',
+      nodeIds: ['poly_1', 'star_1'],
+    });
+    expect(doc.nodes['grp_mix']?.children).toEqual(['poly_1', 'star_1']);
+    doc = applyOperation(doc, { type: 'reorder_layer', pageId, nodeId: 'poly_1', direction: 'up' });
+    expect(doc.nodes['grp_mix']?.children).toEqual(['star_1', 'poly_1']);
+    doc = applyOperation(doc, { type: 'ungroup_node', pageId, groupId: 'grp_mix' });
+    expect(doc.nodes['grp_mix']).toBeUndefined();
+    expect(doc.nodes['poly_1']?.parentId).toBe(frameId);
+
+    // Hug & Fill Auto Layout (text_welcome is 560px wide, so a 700px container gives inner width 652px)
+    doc = applyOperation(doc, {
+      type: 'update_node',
+      nodeId: frameId,
+      patch: { layoutMode: 'vertical', width: 700, paddingLeft: 24, paddingRight: 24, sizingVertical: 'hug' },
+    });
+    doc = applyOperation(doc, {
+      type: 'update_node',
+      nodeId: 'poly_1',
+      patch: { sizingHorizontal: 'fill' },
+    });
+    const alPatches = computeAutoLayoutPatches(doc.nodes, frameId);
+    const polyPatch = alPatches.find((p) => p.nodeId === 'poly_1');
+    expect(polyPatch?.patch.width).toBe(652);
+
+    // SVG & PDF bytes
+    const svg = exportPageToSvg(doc, pageId);
+    expect(svg).toContain('<polygon points=');
+    const pdfBytes = buildPdfFromJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), 800, 600);
+    const pdfHeader = new TextDecoder().decode(pdfBytes.subarray(0, 8));
+    expect(pdfHeader).toBe('%PDF-1.4');
+    expect(new TextDecoder().decode(pdfBytes.subarray(pdfBytes.length - 6))).toContain('%%EOF');
   });
 });

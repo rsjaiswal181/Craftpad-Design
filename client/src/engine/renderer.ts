@@ -22,11 +22,71 @@ export interface RenderOptions {
   height: number;
   dpr: number;
   theme?: 'dark' | 'light';
+  showGrid?: boolean;
+  showRulers?: boolean;
+  onImageLoad?: () => void;
   mode: 'design' | 'prototype' | 'inspect';
   snapGuides: SnapGuide[];
   marqueeBox: WorldBox | null;
   draftPathPoints: Array<{ x: number; y: number }>;
   peers: CollaboratorPresence[];
+}
+
+const IMAGE_CACHE = new Map<string, HTMLImageElement>();
+
+function getCachedImage(src: string, onLoad?: () => void): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  const cached = IMAGE_CACHE.get(src);
+  if (cached) {
+    return cached.complete && cached.naturalWidth > 0 ? cached : null;
+  }
+  const img = new Image();
+  img.onload = () => onLoad?.();
+  img.src = src;
+  IMAGE_CACHE.set(src, img);
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+export function getPolygonVertices(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  sides = 3,
+): Array<{ x: number; y: number }> {
+  const n = Math.max(3, Math.min(12, Math.round(sides)));
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  const rx = width / 2;
+  const ry = height / 2;
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const angle = -Math.PI / 2 + (i * Math.PI * 2) / n;
+    pts.push({ x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry });
+  }
+  return pts;
+}
+
+export function getStarVertices(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  points = 5,
+  innerRatio = 0.45,
+): Array<{ x: number; y: number }> {
+  const spikes = Math.max(3, Math.min(12, Math.round(points)));
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  const rx = width / 2;
+  const ry = height / 2;
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < spikes * 2; i++) {
+    const r = i % 2 === 0 ? 1 : innerRatio;
+    const angle = -Math.PI / 2 + (i * Math.PI) / spikes;
+    pts.push({ x: cx + Math.cos(angle) * rx * r, y: cy + Math.sin(angle) * ry * r });
+  }
+  return pts;
 }
 
 function createFillStyle(
@@ -73,9 +133,28 @@ function traceShapePath(
       0,
       Math.PI * 2,
     );
-  } else if (node.type === 'line') {
+  } else if (node.type === 'line' || node.type === 'arrow') {
     ctx.moveTo(x, y);
     ctx.lineTo(x + node.width, y + node.height);
+    if (node.type === 'arrow') {
+      const angle = Math.atan2(node.height, node.width);
+      const headLen = 14;
+      const ex = x + node.width;
+      const ey = y + node.height;
+      ctx.moveTo(ex - headLen * Math.cos(angle - Math.PI / 6), ey - headLen * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(ex, ey);
+      ctx.lineTo(ex - headLen * Math.cos(angle + Math.PI / 6), ey - headLen * Math.sin(angle + Math.PI / 6));
+    }
+  } else if (node.type === 'polygon') {
+    const pts = getPolygonVertices(x, y, node.width, node.height, node.sides ?? 3);
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+  } else if (node.type === 'star') {
+    const pts = getStarVertices(x, y, node.width, node.height, node.sides ?? 5, node.innerRadiusRatio ?? 0.45);
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
   } else if (node.type === 'path' && node.points && node.points.length > 0) {
     ctx.moveTo(x + node.points[0].x, y + node.points[0].y);
     for (let i = 1; i < node.points.length; i++) {
@@ -97,6 +176,7 @@ function renderNode(
   offsetY: number,
   zoom: number,
   isRoot: boolean,
+  onImageLoad?: () => void,
 ): void {
   const node = doc.nodes[nodeId];
   if (!node || !node.visible) return;
@@ -107,11 +187,16 @@ function renderNode(
   ctx.save();
   ctx.globalAlpha *= node.opacity;
 
-  if (node.rotation !== 0) {
+  if (node.rotation !== 0 || node.flipX || node.flipY) {
     const cx = absX + node.width / 2;
     const cy = absY + node.height / 2;
     ctx.translate(cx, cy);
-    ctx.rotate((node.rotation * Math.PI) / 180);
+    if (node.rotation !== 0) {
+      ctx.rotate((node.rotation * Math.PI) / 180);
+    }
+    if (node.flipX || node.flipY) {
+      ctx.scale(node.flipX ? -1 : 1, node.flipY ? -1 : 1);
+    }
     ctx.translate(-cx, -cy);
   }
 
@@ -133,7 +218,7 @@ function renderNode(
     ctx.shadowOffsetX = activeShadow.offsetX * zoom;
     ctx.shadowOffsetY = activeShadow.offsetY * zoom;
     ctx.shadowBlur = activeShadow.blur * zoom;
-    if (node.type !== 'text' && node.type !== 'line') {
+    if (node.type !== 'text' && node.type !== 'line' && node.type !== 'arrow') {
       traceShapePath(ctx, node, absX, absY);
       const firstFill = node.fills.find((f) => f.visible);
       ctx.fillStyle = firstFill
@@ -154,6 +239,9 @@ function renderNode(
     const fontFamily = node.fontFamily ?? 'Inter, system-ui, sans-serif';
     const lineHeight = (node.lineHeight ?? 1.3) * fontSize;
     ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+    if (typeof (ctx as unknown as { letterSpacing?: string }).letterSpacing === 'string') {
+      (ctx as unknown as { letterSpacing: string }).letterSpacing = `${node.letterSpacing ?? 0}px`;
+    }
     ctx.textBaseline = 'top';
 
     const align = node.textAlign ?? 'left';
@@ -163,23 +251,50 @@ function renderNode(
 
     const paragraphs = (node.characters ?? '').split('\n');
     let lineY = absY;
+    const drawTextLine = (txt: string, yPos: number) => {
+      ctx.fillText(txt, textX, yPos);
+      if (node.textDecoration === 'underline' || node.textDecoration === 'line-through') {
+        const tw = ctx.measureText(txt).width;
+        const startX =
+          align === 'center' ? textX - tw / 2 : align === 'right' ? textX - tw : textX;
+        const lineOffset = node.textDecoration === 'underline' ? fontSize * 0.96 : fontSize * 0.52;
+        ctx.save();
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = Math.max(1, fontSize / 14);
+        ctx.beginPath();
+        ctx.moveTo(startX, yPos + lineOffset);
+        ctx.lineTo(startX + tw, yPos + lineOffset);
+        ctx.stroke();
+        ctx.restore();
+      }
+    };
     for (const para of paragraphs) {
       const words = para.split(' ');
       let current = '';
       for (const word of words) {
         const test = current ? `${current} ${word}` : word;
         if (ctx.measureText(test).width > node.width && current) {
-          ctx.fillText(current, textX, lineY);
+          drawTextLine(current, lineY);
           current = word;
           lineY += lineHeight;
         } else {
           current = test;
         }
       }
-      ctx.fillText(current, textX, lineY);
+      drawTextLine(current, lineY);
       lineY += lineHeight;
     }
   } else {
+    if (node.type === 'image' && node.imageUrl) {
+      const img = getCachedImage(node.imageUrl, onImageLoad);
+      if (img) {
+        ctx.save();
+        traceShapePath(ctx, node, absX, absY);
+        ctx.clip();
+        ctx.drawImage(img, absX, absY, node.width, node.height);
+        ctx.restore();
+      }
+    }
     // Fills
     for (const fill of node.fills) {
       if (!fill.visible) continue;
@@ -187,7 +302,7 @@ function renderNode(
       ctx.globalAlpha *= fill.opacity;
       traceShapePath(ctx, node, absX, absY);
       ctx.fillStyle = createFillStyle(ctx, fill, absX, absY, node.width, node.height);
-      if (node.type !== 'line') {
+      if (node.type !== 'line' && node.type !== 'arrow') {
         ctx.fill();
       }
       ctx.restore();
@@ -228,7 +343,7 @@ function renderNode(
       ctx.clip();
     }
     for (const childId of node.children) {
-      renderNode(ctx, doc, childId, absX, absY, zoom, false);
+      renderNode(ctx, doc, childId, absX, absY, zoom, false, onImageLoad);
     }
     ctx.restore();
   }
@@ -238,6 +353,7 @@ function renderNode(
 
 export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOptions): void {
   const { doc, pageId, selectedIds, hoveredId, pan, zoom, width, height, dpr, theme } = opts;
+  const showGrid = opts.showGrid !== false;
   const page = doc.pages.find((p) => p.id === pageId);
   const bg =
     theme === 'light' && (!page?.backgroundColor || page.backgroundColor === '#18181f' || page.backgroundColor === '#1e1e24')
@@ -250,7 +366,7 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
   ctx.fillRect(0, 0, width, height);
 
   // Subtle infinite canvas dot grid so empty pages and workspace bounds remain visible
-  if (zoom >= 0.3 && zoom < 2.5) {
+  if (showGrid && zoom >= 0.3 && zoom < 2.5) {
     const dotStep = Math.max(12, 24 * zoom);
     const startX = ((pan.x % dotStep) + dotStep) % dotStep;
     const startY = ((pan.y % dotStep) + dotStep) % dotStep;
@@ -260,7 +376,7 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
         ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
       }
     }
-  } else if (zoom >= 2.5) {
+  } else if (showGrid && zoom >= 2.5) {
     const step = 16 * zoom;
     ctx.strokeStyle = theme === 'light' ? 'rgba(15, 23, 42, 0.07)' : 'rgba(255,255,255,0.05)';
     ctx.lineWidth = 1;
@@ -284,7 +400,7 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
 
   if (page) {
     for (const rootId of page.rootIds) {
-      renderNode(ctx, doc, rootId, 0, 0, zoom, true);
+      renderNode(ctx, doc, rootId, 0, 0, zoom, true, opts.onImageLoad);
     }
   }
 
@@ -476,5 +592,49 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
   }
 
   ctx.restore();
+
+  if (opts.showRulers) {
+    const rulerSize = 20;
+    ctx.save();
+    ctx.fillStyle = theme === 'light' ? 'rgba(241, 245, 249, 0.92)' : 'rgba(24, 24, 32, 0.92)';
+    ctx.fillRect(0, 0, width, rulerSize);
+    ctx.fillRect(0, rulerSize, rulerSize, height - rulerSize);
+    ctx.strokeStyle = theme === 'light' ? 'rgba(15, 23, 42, 0.16)' : 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, rulerSize);
+    ctx.lineTo(width, rulerSize);
+    ctx.moveTo(rulerSize, 0);
+    ctx.lineTo(rulerSize, height);
+    ctx.stroke();
+
+    const worldStep = zoom >= 1 ? 50 : zoom >= 0.4 ? 100 : 200;
+    const pxStep = worldStep * zoom;
+    ctx.fillStyle = theme === 'light' ? '#475569' : '#94a3b8';
+    ctx.font = '10px Inter, system-ui, sans-serif';
+    ctx.textBaseline = 'top';
+
+    const startWx = Math.floor((-pan.x) / pxStep) * worldStep;
+    for (let wx = startWx; wx * zoom + pan.x < width; wx += worldStep) {
+      const sx = wx * zoom + pan.x;
+      if (sx < rulerSize) continue;
+      ctx.fillRect(sx, rulerSize - 5, 1, 5);
+      ctx.fillText(String(wx), sx + 3, 3);
+    }
+
+    const startWy = Math.floor((-pan.y) / pxStep) * worldStep;
+    for (let wy = startWy; wy * zoom + pan.y < height; wy += worldStep) {
+      const sy = wy * zoom + pan.y;
+      if (sy < rulerSize) continue;
+      ctx.fillRect(rulerSize - 5, sy, 5, 1);
+      ctx.save();
+      ctx.translate(3, sy + 18);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(String(wy), 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   ctx.restore();
 }

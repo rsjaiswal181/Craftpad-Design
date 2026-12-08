@@ -28,12 +28,23 @@ interface DesignCanvasProps {
   setTool: (t: ActiveTool) => void;
   mode: InspectorMode;
   theme?: 'dark' | 'light';
+  showGrid?: boolean;
+  showRulers?: boolean;
   zoom: number;
   setZoom: (z: number | ((prev: number) => number)) => void;
   pan: { x: number; y: number };
   setPan: (p: { x: number; y: number } | ((prev: { x: number; y: number }) => { x: number; y: number })) => void;
   onSendOp: (op: DesignOperation, recordHistory?: boolean) => void;
   onUpdateNode: (nodeId: string, patch: Partial<DesignNode>, recordHistory?: boolean) => void;
+  onPushUndoSnapshot: (doc: DesignDocument) => void;
+  onCopy?: () => void;
+  onPaste?: () => void;
+  onDuplicate?: () => void;
+  onGroup?: () => void;
+  onUngroup?: () => void;
+  onDelete?: () => void;
+  onReorderLayer?: (nodeId: string, dir: 'up' | 'down') => void;
+  onViewportResize?: (width: number, height: number) => void;
   onSendPresence: (cursor: { x: number; y: number } | null, selection: string[]) => void;
   peers: CollaboratorPresence[];
   userProfile: { name: string; color: string };
@@ -58,6 +69,7 @@ type InteractionState =
     }
   | { kind: 'marquee'; startWx: number; startWy: number; currentWx: number; currentWy: number }
   | { kind: 'creating'; nodeId: string; startWx: number; startWy: number }
+  | { kind: 'drawing_pencil'; points: Array<{ x: number; y: number }> }
   | { kind: 'placing_text'; nodeId: string };
 
 export function DesignCanvas(props: DesignCanvasProps) {
@@ -69,12 +81,16 @@ export function DesignCanvas(props: DesignCanvasProps) {
     setTool,
     mode,
     theme,
+    showGrid,
+    showRulers,
     zoom,
     setZoom,
     pan,
     setPan,
     onSendOp,
     onUpdateNode,
+    onPushUndoSnapshot,
+    onViewportResize,
     onSendPresence,
     peers,
     userProfile,
@@ -83,6 +99,8 @@ export function DesignCanvas(props: DesignCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const interactionRef = useRef<InteractionState>({ kind: 'idle' });
+  const dragStartDocRef = useRef<DesignDocument | null>(null);
+  const didTransformRef = useRef(false);
   const spaceDownRef = useRef(false);
   const lastPresenceRef = useRef(0);
 
@@ -94,6 +112,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
   const [draftCommentPos, setDraftCommentPos] = useState<{ x: number; y: number } | null>(null);
   const [draftCommentText, setDraftCommentText] = useState('');
   const [activeComment, setActiveComment] = useState<DesignComment | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const inlineTextRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -178,6 +197,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(1, Math.floor(rect.width));
       const h = Math.max(1, Math.floor(rect.height));
+      onViewportResize?.(w, h);
       if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
         canvas.width = Math.floor(w * dpr);
         canvas.height = Math.floor(h * dpr);
@@ -195,6 +215,9 @@ export function DesignCanvas(props: DesignCanvasProps) {
         height: h,
         dpr,
         theme,
+        showGrid,
+        showRulers,
+        onImageLoad: draw,
         mode,
         snapGuides,
         marqueeBox,
@@ -215,6 +238,8 @@ export function DesignCanvas(props: DesignCanvasProps) {
     zoom,
     mode,
     theme,
+    showGrid,
+    showRulers,
     snapGuides,
     marqueeBox,
     draftPathPoints,
@@ -232,6 +257,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     const { sx, sy, wx, wy } = getPointerCoords(e);
+    setContextMenu(null);
     setActiveComment(null);
 
     if (tool === 'hand' || spaceDownRef.current || e.button === 1) {
@@ -262,6 +288,13 @@ export function DesignCanvas(props: DesignCanvasProps) {
 
     if (tool === 'path') {
       setDraftPathPoints((prev) => [...prev, { x: Math.round(wx), y: Math.round(wy) }]);
+      return;
+    }
+
+    if (tool === 'pencil') {
+      const pts = [{ x: Math.round(wx), y: Math.round(wy) }];
+      setDraftPathPoints(pts);
+      interactionRef.current = { kind: 'drawing_pencil', points: pts };
       return;
     }
 
@@ -299,12 +332,29 @@ export function DesignCanvas(props: DesignCanvasProps) {
       return;
     }
 
-    if (tool === 'frame' || tool === 'rect' || tool === 'ellipse' || tool === 'line') {
+    if (
+      tool === 'frame' ||
+      tool === 'rect' ||
+      tool === 'ellipse' ||
+      tool === 'line' ||
+      tool === 'arrow' ||
+      tool === 'polygon' ||
+      tool === 'star'
+    ) {
       const parentId = tool === 'frame' ? null : hitTestFrameContainer(doc, wx, wy);
       const parentAbs = parentId ? getAbsoluteBounds(doc.nodes, parentId) : null;
       const id = createId(tool);
       const localX = Math.round(parentAbs ? wx - parentAbs.x : wx);
       const localY = Math.round(parentAbs ? wy - parentAbs.y : wy);
+      const labelMap: Record<string, string> = {
+        frame: 'Frame',
+        rect: 'Rectangle',
+        ellipse: 'Ellipse',
+        line: 'Line',
+        arrow: 'Arrow',
+        polygon: 'Polygon',
+        star: 'Star',
+      };
 
       onSendOp({
         type: 'add_node',
@@ -312,14 +362,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
         node: {
           id,
           type: tool,
-          name:
-            tool === 'frame'
-              ? 'Frame'
-              : tool === 'rect'
-                ? 'Rectangle'
-                : tool === 'ellipse'
-                  ? 'Ellipse'
-                  : 'Line',
+          name: labelMap[tool] ?? 'Shape',
           parentId,
           x: localX,
           y: localY,
@@ -331,18 +374,23 @@ export function DesignCanvas(props: DesignCanvasProps) {
           locked: false,
           clipsContent: tool === 'frame',
           cornerRadius: tool === 'rect' ? 8 : tool === 'frame' ? 12 : 0,
+          ...(tool === 'polygon' ? { sides: 3 } : {}),
+          ...(tool === 'star' ? { sides: 5, innerRadiusRatio: 0.45 } : {}),
           fills:
-            tool === 'line'
+            tool === 'line' || tool === 'arrow'
               ? []
               : [
                   {
                     type: 'solid',
-                    color: tool === 'frame' ? '#ffffff' : '#6366f1',
+                    color: tool === 'frame' ? '#ffffff' : tool === 'star' ? '#f59e0b' : '#6366f1',
                     opacity: 1,
                     visible: true,
                   },
                 ],
-          strokes: tool === 'line' ? [{ color: '#94a3b8', width: 2, opacity: 1, visible: true }] : [],
+          strokes:
+            tool === 'line' || tool === 'arrow'
+              ? [{ color: '#94a3b8', width: 2, opacity: 1, visible: true }]
+              : [],
           effects: [],
           children: tool === 'frame' ? [] : undefined,
         },
@@ -365,6 +413,8 @@ export function DesignCanvas(props: DesignCanvasProps) {
       if (target && abs && !target.locked) {
         const handle = hitTestResizeHandle(abs, wx, wy, zoom);
         if (handle) {
+          dragStartDocRef.current = doc;
+          didTransformRef.current = false;
           interactionRef.current = {
             kind: 'resizing',
             nodeId: target.id,
@@ -403,6 +453,8 @@ export function DesignCanvas(props: DesignCanvasProps) {
         }
       }
       if (Object.keys(origins).length > 0) {
+        dragStartDocRef.current = doc;
+        didTransformRef.current = false;
         interactionRef.current = {
           kind: 'moving',
           startWx: wx,
@@ -457,7 +509,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
       const parentAbs = node.parentId ? getAbsoluteBounds(doc.nodes, node.parentId) : null;
       const ox = parentAbs ? parentAbs.x : 0;
       const oy = parentAbs ? parentAbs.y : 0;
-      if (node.type === 'line') {
+      if (node.type === 'line' || node.type === 'arrow') {
         onUpdateNode(
           node.id,
           {
@@ -512,6 +564,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
         setSnapGuides(snapped.guides);
       }
 
+      didTransformRef.current = true;
       onSendOp(
         {
           type: 'batch_update_nodes',
@@ -529,6 +582,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
     }
 
     if (state.kind === 'resizing') {
+      didTransformRef.current = true;
       const dx = wx - state.startWx;
       const dy = wy - state.startWy;
       const o = state.origLocal;
@@ -568,6 +622,16 @@ export function DesignCanvas(props: DesignCanvasProps) {
         height: Math.abs(wy - state.startWy),
       };
       setMarqueeBox(box);
+      return;
+    }
+
+    if (state.kind === 'drawing_pencil') {
+      const pt = { x: Math.round(wx), y: Math.round(wy) };
+      const last = state.points[state.points.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 3) {
+        state.points.push(pt);
+        setDraftPathPoints([...state.points]);
+      }
     }
   };
 
@@ -576,14 +640,61 @@ export function DesignCanvas(props: DesignCanvasProps) {
     interactionRef.current = { kind: 'idle' };
     setSnapGuides([]);
 
+    if ((state.kind === 'moving' || state.kind === 'resizing') && didTransformRef.current && dragStartDocRef.current) {
+      onPushUndoSnapshot(dragStartDocRef.current);
+      dragStartDocRef.current = null;
+      didTransformRef.current = false;
+      return;
+    }
+    dragStartDocRef.current = null;
+    didTransformRef.current = false;
+
     if (state.kind === 'placing_text') {
       setEditingTextId(state.nodeId);
       return;
     }
 
+    if (state.kind === 'drawing_pencil') {
+      const pts = state.points;
+      setDraftPathPoints([]);
+      if (pts.length >= 2) {
+        const minX = Math.min(...pts.map((p) => p.x));
+        const minY = Math.min(...pts.map((p) => p.y));
+        const maxX = Math.max(...pts.map((p) => p.x));
+        const maxY = Math.max(...pts.map((p) => p.y));
+        const id = createId('path');
+        onSendOp({
+          type: 'add_node',
+          pageId: doc.activePageId,
+          node: {
+            id,
+            type: 'path',
+            name: 'Pencil Sketch',
+            parentId: null,
+            x: minX,
+            y: minY,
+            width: Math.max(10, maxX - minX),
+            height: Math.max(10, maxY - minY),
+            rotation: 0,
+            opacity: 1,
+            visible: true,
+            locked: false,
+            fills: [],
+            strokes: [{ color: '#38bdf8', width: 3, opacity: 1, visible: true }],
+            effects: [],
+            points: pts.map((p) => ({ x: p.x - minX, y: p.y - minY })),
+            closed: false,
+          },
+        });
+        onSelect([id]);
+      }
+      setTool('select');
+      return;
+    }
+
     if (state.kind === 'creating') {
       const node = doc.nodes[state.nodeId];
-      if (node && node.width <= 8 && node.height <= 8 && node.type !== 'line') {
+      if (node && Math.abs(node.width) <= 8 && Math.abs(node.height) <= 8 && node.type !== 'line' && node.type !== 'arrow') {
         onUpdateNode(node.id, {
           width: node.type === 'frame' ? 393 : 160,
           height: node.type === 'frame' ? 852 : 120,
@@ -708,8 +819,76 @@ export function DesignCanvas(props: DesignCanvasProps) {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onDoubleClick={handleDoubleClick}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const rect = e.currentTarget.getBoundingClientRect();
+          const { wx, wy } = getPointerCoords(e as unknown as React.PointerEvent<HTMLCanvasElement>);
+          const hitId = hitTestPage(doc, doc.activePageId, wx, wy);
+          if (hitId && !selectedIds.includes(hitId)) {
+            onSelect([hitId]);
+          }
+          setContextMenu({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+        }}
         onWheel={handleWheel}
       />
+
+      {contextMenu && (
+        <div
+          role="menu"
+          aria-label="Canvas Context Menu"
+          style={{
+            position: 'absolute',
+            left: Math.max(8, contextMenu.x),
+            top: Math.max(8, contextMenu.y),
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border-strong)',
+            borderRadius: 10,
+            padding: 6,
+            width: 190,
+            boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
+            zIndex: 20,
+          }}
+        >
+          {selectedIds.length > 0 && (
+            <>
+              <button type="button" className="menu-item" onClick={() => { props.onCopy?.(); setContextMenu(null); }}>
+                <span>Copy</span><span>⌘C</span>
+              </button>
+              <button type="button" className="menu-item" onClick={() => { props.onDuplicate?.(); setContextMenu(null); }}>
+                <span>Duplicate</span><span>⌘D</span>
+              </button>
+            </>
+          )}
+          <button type="button" className="menu-item" onClick={() => { props.onPaste?.(); setContextMenu(null); }}>
+            <span>Paste</span><span>⌘V</span>
+          </button>
+          {selectedIds.length >= 2 && (
+            <button type="button" className="menu-item" onClick={() => { props.onGroup?.(); setContextMenu(null); }}>
+              <span>Group Selection</span><span>⌘G</span>
+            </button>
+          )}
+          {selectedIds.length === 1 && doc.nodes[selectedIds[0]]?.type === 'group' && (
+            <button type="button" className="menu-item" onClick={() => { props.onUngroup?.(); setContextMenu(null); }}>
+              <span>Ungroup</span><span>⌘⇧G</span>
+            </button>
+          )}
+          {selectedIds.length === 1 && (
+            <>
+              <button type="button" className="menu-item" onClick={() => { props.onReorderLayer?.(selectedIds[0], 'up'); setContextMenu(null); }}>
+                <span>Bring Forward</span><span>]</span>
+              </button>
+              <button type="button" className="menu-item" onClick={() => { props.onReorderLayer?.(selectedIds[0], 'down'); setContextMenu(null); }}>
+                <span>Send Backward</span><span>[</span>
+              </button>
+            </>
+          )}
+          {selectedIds.length > 0 && (
+            <button type="button" className="menu-item" style={{ color: 'var(--danger)' }} onClick={() => { props.onDelete?.(); setContextMenu(null); }}>
+              <span>Delete</span><span>Del</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {editingNode && editingBounds && (
         <textarea

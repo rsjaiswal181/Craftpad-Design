@@ -315,6 +315,7 @@ export async function startCraftPadServer(
     port: actualPort,
     close: async () => {
       await hub.close();
+      await store.flushAll();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });

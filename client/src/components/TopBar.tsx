@@ -1,23 +1,31 @@
 import {
+  ArrowUpRight,
   Circle,
   Command,
   Download,
   Frame,
+  Grid,
   Hand,
+  History,
+  ImagePlus,
   MessageSquare,
   Minus,
   Moon,
   MousePointer2,
+  Pencil,
   PenTool,
   Play,
   Redo2,
+  Ruler,
   Square,
+  Star,
   Sun,
+  Triangle,
   Type,
   Undo2,
   Users,
 } from 'lucide-react';
-import type { CollaboratorPresence, DesignDocument } from '@craftpad/shared';
+import { sanitizeImageDataUrl, type CollaboratorPresence, type DesignDocument } from '@craftpad/shared';
 import type { ActiveTool } from '../state/useDesignStore.js';
 import { downloadTextFile, exportPageToSvg } from '../engine/export.js';
 
@@ -30,6 +38,10 @@ interface TopBarProps {
   zoomToFit: () => void;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
+  showGrid: boolean;
+  toggleGrid: () => void;
+  showRulers: boolean;
+  toggleRulers: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -39,9 +51,12 @@ interface TopBarProps {
   onOpenPrototype: () => void;
   onOpenCommandPalette: () => void;
   onOpenCollabModal: () => void;
+  onOpenVersionsModal: () => void;
+  onUploadImage: (dataUrl: string, width: number, height: number, name: string) => void;
   peers: CollaboratorPresence[];
   wsStatus: 'disconnected' | 'connecting' | 'connected';
   onExportPng: () => void;
+  onExportPdf: () => void;
 }
 
 const TOOLS: Array<{ id: ActiveTool; label: string; shortcut: string; Icon: typeof Square }> = [
@@ -50,7 +65,11 @@ const TOOLS: Array<{ id: ActiveTool; label: string; shortcut: string; Icon: type
   { id: 'rect', label: 'Rectangle', shortcut: 'R', Icon: Square },
   { id: 'ellipse', label: 'Ellipse', shortcut: 'O', Icon: Circle },
   { id: 'line', label: 'Line', shortcut: 'L', Icon: Minus },
+  { id: 'arrow', label: 'Arrow', shortcut: 'Shift+L', Icon: ArrowUpRight },
+  { id: 'polygon', label: 'Polygon', shortcut: 'Shift+Y', Icon: Triangle },
+  { id: 'star', label: 'Star', shortcut: 'Shift+S', Icon: Star },
   { id: 'path', label: 'Pen', shortcut: 'P', Icon: PenTool },
+  { id: 'pencil', label: 'Pencil', shortcut: 'Shift+P', Icon: Pencil },
   { id: 'text', label: 'Text', shortcut: 'T', Icon: Type },
   { id: 'comment', label: 'Comment', shortcut: 'C', Icon: MessageSquare },
   { id: 'hand', label: 'Hand', shortcut: 'H', Icon: Hand },
@@ -75,6 +94,26 @@ export function TopBar(props: TopBarProps) {
     const svg = exportPageToSvg(doc, doc.activePageId);
     downloadTextFile(`${safeName}.svg`, svg, 'image/svg+xml');
     closeExportPopover();
+  };
+
+  const handleImageFile = async (file: File | undefined) => {
+    if (!file || file.size > 1_500_000) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = sanitizeImageDataUrl(reader.result);
+      if (!dataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        props.onUploadImage(
+          dataUrl,
+          Math.min(640, Math.max(80, img.naturalWidth || 320)),
+          Math.min(480, Math.max(80, img.naturalHeight || 240)),
+          file.name.replace(/\.[^.]+$/, '') || 'Image',
+        );
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -108,6 +147,18 @@ export function TopBar(props: TopBarProps) {
               <Icon size={15} aria-hidden="true" />
             </button>
           ))}
+          <label className="icon-btn" aria-label="Place Image" title="Place Image (PNG/JPEG/WebP)">
+            <ImagePlus size={15} aria-hidden="true" />
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="visually-hidden"
+              onChange={(e) => {
+                void handleImageFile(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </label>
         </nav>
 
         <div className="topbar-group" style={{ marginInlineStart: 8 }}>
@@ -220,7 +271,47 @@ export function TopBar(props: TopBarProps) {
             <span>Export Canvas Image</span>
             <span>PNG</span>
           </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              props.onExportPdf();
+              closeExportPopover();
+            }}
+          >
+            <span>Export Document Page</span>
+            <span>PDF</span>
+          </button>
         </div>
+
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Toggle Grid"
+          aria-pressed={props.showGrid}
+          onClick={props.toggleGrid}
+        >
+          <Grid size={14} aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Toggle Rulers"
+          aria-pressed={props.showRulers}
+          onClick={props.toggleRulers}
+        >
+          <Ruler size={14} aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Version History"
+          onClick={props.onOpenVersionsModal}
+        >
+          <History size={14} aria-hidden="true" />
+        </button>
 
         <select
           aria-label="Canvas Zoom"

@@ -1,11 +1,13 @@
-import { Copy, Component, Trash2 } from 'lucide-react';
+import { Copy, Component, FlipHorizontal, FlipVertical, FolderKanban, Trash2, Unlink } from 'lucide-react';
 import {
   createId,
   FRAME_PRESETS,
+  type AxisAlign,
   type DesignDocument,
   type DesignNode,
   type LayoutMode,
   type PrototypeInteraction,
+  type SizingMode,
 } from '@craftpad/shared';
 import type { InspectorMode } from '../state/useDesignStore.js';
 import { exportNodeToCss } from '../engine/export.js';
@@ -19,6 +21,11 @@ interface RightInspectorProps {
   onDeleteSelected: () => void;
   onDuplicateSelected: () => void;
   onCreateComponent: () => void;
+  onDetachInstance?: () => void;
+  onGroupSelected?: () => void;
+  onUngroupSelected?: () => void;
+  onAlignSelected?: (align: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
+  onDistributeSelected?: (axis: 'horizontal' | 'vertical') => void;
 }
 
 export function RightInspector(props: RightInspectorProps) {
@@ -109,14 +116,40 @@ export function RightInspector(props: RightInspectorProps) {
               : 'Select a layer on the canvas to edit design properties, prototype flows, or inspect CSS.'}
           </p>
           {selectedIds.length > 1 && (
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="secondary-btn" onClick={props.onDuplicateSelected}>
-                <Copy size={13} aria-hidden="true" /> Duplicate
-              </button>
-              <button type="button" className="secondary-btn" onClick={props.onDeleteSelected}>
-                <Trash2 size={13} aria-hidden="true" /> Delete
-              </button>
-            </div>
+            <>
+              {props.onAlignSelected && (
+                <div>
+                  <div className="panel-title" style={{ marginBottom: 6 }}>Align</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                    <button type="button" className="secondary-btn" onClick={() => props.onAlignSelected?.('left')}>Left</button>
+                    <button type="button" className="secondary-btn" onClick={() => props.onAlignSelected?.('center')}>Center</button>
+                    <button type="button" className="secondary-btn" onClick={() => props.onAlignSelected?.('right')}>Right</button>
+                    <button type="button" className="secondary-btn" onClick={() => props.onAlignSelected?.('top')}>Top</button>
+                    <button type="button" className="secondary-btn" onClick={() => props.onAlignSelected?.('middle')}>Middle</button>
+                    <button type="button" className="secondary-btn" onClick={() => props.onAlignSelected?.('bottom')}>Bottom</button>
+                  </div>
+                </div>
+              )}
+              {selectedIds.length >= 3 && props.onDistributeSelected && (
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" className="secondary-btn" style={{ flex: 1 }} onClick={() => props.onDistributeSelected?.('horizontal')}>Distribute H</button>
+                  <button type="button" className="secondary-btn" style={{ flex: 1 }} onClick={() => props.onDistributeSelected?.('vertical')}>Distribute V</button>
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {props.onGroupSelected && (
+                  <button type="button" className="primary-btn" onClick={props.onGroupSelected}>
+                    <FolderKanban size={13} aria-hidden="true" /> Group
+                  </button>
+                )}
+                <button type="button" className="secondary-btn" onClick={props.onDuplicateSelected}>
+                  <Copy size={13} aria-hidden="true" /> Duplicate
+                </button>
+                <button type="button" className="secondary-btn" onClick={props.onDeleteSelected}>
+                  <Trash2 size={13} aria-hidden="true" /> Delete
+                </button>
+              </div>
+            </>
           )}
         </div>
       ) : mode === 'design' ? (
@@ -133,14 +166,38 @@ export function RightInspector(props: RightInspectorProps) {
                 onChange={(e) => onUpdateNode(node.id, { name: e.target.value })}
                 style={{ fontWeight: 600 }}
               />
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Create Component"
-                onClick={props.onCreateComponent}
-              >
-                <Component size={14} aria-hidden="true" />
-              </button>
+              {node.type === 'instance' && props.onDetachInstance ? (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Detach Instance"
+                  title="Detach Instance"
+                  onClick={props.onDetachInstance}
+                >
+                  <Unlink size={14} aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Create Component"
+                  title="Create Component"
+                  onClick={props.onCreateComponent}
+                >
+                  <Component size={14} aria-hidden="true" />
+                </button>
+              )}
+              {node.type === 'group' && props.onUngroupSelected && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Ungroup Layers"
+                  title="Ungroup (⌘⇧G)"
+                  onClick={props.onUngroupSelected}
+                >
+                  <FolderKanban size={14} aria-hidden="true" />
+                </button>
+              )}
               <button
                 type="button"
                 className="icon-btn"
@@ -248,18 +305,109 @@ export function RightInspector(props: RightInspectorProps) {
                 />
               </label>
             </div>
-            <label className="field-label">
-              Opacity ({Math.round(node.opacity * 100)}%)
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={node.opacity}
-                onChange={(e) => onUpdateNode(node.id, { opacity: Number(e.target.value) })}
-              />
-            </label>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <label className="field-label" style={{ flex: 1 }}>
+                Opacity ({Math.round(node.opacity * 100)}%)
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={node.opacity}
+                  onChange={(e) => onUpdateNode(node.id, { opacity: Number(e.target.value) })}
+                />
+              </label>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Flip Horizontal"
+                aria-pressed={Boolean(node.flipX)}
+                onClick={() => onUpdateNode(node.id, { flipX: !node.flipX })}
+              >
+                <FlipHorizontal size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Flip Vertical"
+                aria-pressed={Boolean(node.flipY)}
+                onClick={() => onUpdateNode(node.id, { flipY: !node.flipY })}
+              >
+                <FlipVertical size={14} aria-hidden="true" />
+              </button>
+            </div>
+            {(node.type === 'polygon' || node.type === 'star') && (
+              <div className="field-grid">
+                <label className="field-label">
+                  Sides
+                  <input
+                    type="number"
+                    min={3}
+                    max={12}
+                    className="field-input"
+                    value={node.sides ?? (node.type === 'star' ? 5 : 3)}
+                    onChange={(e) =>
+                      onUpdateNode(node.id, { sides: Math.max(3, Math.min(12, Number(e.target.value))) })
+                    }
+                  />
+                </label>
+                {node.type === 'star' && (
+                  <label className="field-label">
+                    Inner Ratio
+                    <input
+                      type="number"
+                      min={0.2}
+                      max={0.8}
+                      step={0.05}
+                      className="field-input"
+                      value={node.innerRadiusRatio ?? 0.45}
+                      onChange={(e) =>
+                        onUpdateNode(node.id, {
+                          innerRadiusRatio: Math.max(0.2, Math.min(0.8, Number(e.target.value))),
+                        })
+                      }
+                    />
+                  </label>
+                )}
+              </div>
+            )}
           </div>
+
+          {node.parentId &&
+            doc.nodes[node.parentId]?.layoutMode &&
+            doc.nodes[node.parentId]?.layoutMode !== 'none' && (
+              <div className="panel-section">
+                <h3 className="panel-title">Auto Layout Child Sizing</h3>
+                <div className="field-grid">
+                  <label className="field-label">
+                    Width Mode
+                    <select
+                      className="field-input"
+                      value={node.sizingHorizontal ?? 'fixed'}
+                      onChange={(e) =>
+                        onUpdateNode(node.id, { sizingHorizontal: e.target.value as SizingMode })
+                      }
+                    >
+                      <option value="fixed">Fixed</option>
+                      <option value="fill">Fill Container</option>
+                    </select>
+                  </label>
+                  <label className="field-label">
+                    Height Mode
+                    <select
+                      className="field-input"
+                      value={node.sizingVertical ?? 'fixed'}
+                      onChange={(e) =>
+                        onUpdateNode(node.id, { sizingVertical: e.target.value as SizingMode })
+                      }
+                    >
+                      <option value="fixed">Fixed</option>
+                      <option value="fill">Fill Container</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            )}
 
           {(node.type === 'frame' || node.type === 'component') && (
             <div className="panel-section">
@@ -291,6 +439,87 @@ export function RightInspector(props: RightInspectorProps) {
                     }
                   />
                 </label>
+                <label className="field-label">
+                  Pad X
+                  <input
+                    type="number"
+                    min={0}
+                    className="field-input"
+                    value={node.paddingLeft ?? 16}
+                    onChange={(e) => {
+                      const v = Math.max(0, Number(e.target.value));
+                      onUpdateNode(node.id, { paddingLeft: v, paddingRight: v });
+                    }}
+                  />
+                </label>
+                <label className="field-label">
+                  Pad Y
+                  <input
+                    type="number"
+                    min={0}
+                    className="field-input"
+                    value={node.paddingTop ?? 16}
+                    onChange={(e) => {
+                      const v = Math.max(0, Number(e.target.value));
+                      onUpdateNode(node.id, { paddingTop: v, paddingBottom: v });
+                    }}
+                  />
+                </label>
+                <label className="field-label">
+                  Main Align
+                  <select
+                    className="field-input"
+                    value={node.primaryAxisAlign ?? 'start'}
+                    onChange={(e) =>
+                      onUpdateNode(node.id, { primaryAxisAlign: e.target.value as AxisAlign })
+                    }
+                  >
+                    <option value="start">Start</option>
+                    <option value="center">Center</option>
+                    <option value="end">End</option>
+                    <option value="space-between">Space Between</option>
+                  </select>
+                </label>
+                <label className="field-label">
+                  Cross Align
+                  <select
+                    className="field-input"
+                    value={node.counterAxisAlign ?? 'start'}
+                    onChange={(e) =>
+                      onUpdateNode(node.id, { counterAxisAlign: e.target.value as AxisAlign })
+                    }
+                  >
+                    <option value="start">Start</option>
+                    <option value="center">Center</option>
+                    <option value="end">End</option>
+                  </select>
+                </label>
+                <label className="field-label">
+                  Width Sizing
+                  <select
+                    className="field-input"
+                    value={node.sizingHorizontal ?? 'fixed'}
+                    onChange={(e) =>
+                      onUpdateNode(node.id, { sizingHorizontal: e.target.value as SizingMode })
+                    }
+                  >
+                    <option value="fixed">Fixed</option>
+                    <option value="hug">Hug Contents</option>
+                  </select>
+                </label>
+                <label className="field-label">
+                  Height Sizing
+                  <select
+                    className="field-input"
+                    value={node.sizingVertical ?? 'fixed'}
+                    onChange={(e) =>
+                      onUpdateNode(node.id, { sizingVertical: e.target.value as SizingMode })
+                    }
+                  >
+                    <option value="fixed">Fixed</option>
+                    <option value="hug">Hug Contents</option>
+                  </select>
+                </label>
               </div>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
                 <input
@@ -314,6 +543,19 @@ export function RightInspector(props: RightInspectorProps) {
                   value={node.characters ?? ''}
                   onChange={(e) => onUpdateNode(node.id, { characters: e.target.value })}
                 />
+              </label>
+              <label className="field-label">
+                Font Family
+                <select
+                  className="field-input"
+                  value={node.fontFamily ?? 'Inter, system-ui, sans-serif'}
+                  onChange={(e) => onUpdateNode(node.id, { fontFamily: e.target.value })}
+                >
+                  <option value="Inter, system-ui, sans-serif">Inter / System Sans</option>
+                  <option value="Georgia, serif">Georgia Serif</option>
+                  <option value="Menlo, Monaco, monospace">Menlo Monospace</option>
+                  <option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option>
+                </select>
               </label>
               <div className="field-grid">
                 <label className="field-label">
@@ -340,6 +582,61 @@ export function RightInspector(props: RightInspectorProps) {
                     <option value="600">Semibold (600)</option>
                     <option value="700">Bold (700)</option>
                     <option value="800">ExtraBold (800)</option>
+                  </select>
+                </label>
+                <label className="field-label">
+                  Line Height
+                  <input
+                    type="number"
+                    min={0.8}
+                    max={3}
+                    step={0.1}
+                    className="field-input"
+                    value={node.lineHeight ?? 1.3}
+                    onChange={(e) =>
+                      onUpdateNode(node.id, { lineHeight: Math.max(0.8, Number(e.target.value)) })
+                    }
+                  />
+                </label>
+                <label className="field-label">
+                  Letter Spacing
+                  <input
+                    type="number"
+                    min={-4}
+                    max={24}
+                    className="field-input"
+                    value={node.letterSpacing ?? 0}
+                    onChange={(e) => onUpdateNode(node.id, { letterSpacing: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="field-label">
+                  Align
+                  <select
+                    className="field-input"
+                    value={node.textAlign ?? 'left'}
+                    onChange={(e) =>
+                      onUpdateNode(node.id, { textAlign: e.target.value as 'left' | 'center' | 'right' })
+                    }
+                  >
+                    <option value="left">Left</option>
+                    <option value="center">Center</option>
+                    <option value="right">Right</option>
+                  </select>
+                </label>
+                <label className="field-label">
+                  Decoration
+                  <select
+                    className="field-input"
+                    value={node.textDecoration ?? 'none'}
+                    onChange={(e) =>
+                      onUpdateNode(node.id, {
+                        textDecoration: e.target.value as 'none' | 'underline' | 'line-through',
+                      })
+                    }
+                  >
+                    <option value="none">None</option>
+                    <option value="underline">Underline</option>
+                    <option value="line-through">Strikethrough</option>
                   </select>
                 </label>
               </div>
@@ -494,21 +791,37 @@ export function RightInspector(props: RightInspectorProps) {
                 }}
               >
                 <label className="field-label">
+                  Trigger
+                  <select
+                    className="field-input"
+                    value={inter.trigger}
+                    onChange={(e) => {
+                      const next = [...(node.interactions ?? [])];
+                      next[idx] = { ...inter, trigger: e.target.value as 'on-click' | 'on-hover' };
+                      onUpdateNode(node.id, { interactions: next });
+                    }}
+                  >
+                    <option value="on-click">On Click</option>
+                    <option value="on-hover">On Hover</option>
+                  </select>
+                </label>
+                <label className="field-label">
                   Action
                   <select
                     className="field-input"
                     value={inter.action}
                     onChange={(e) => {
                       const next = [...(node.interactions ?? [])];
-                      next[idx] = { ...inter, action: e.target.value as 'navigate' | 'back' };
+                      next[idx] = { ...inter, action: e.target.value as 'navigate' | 'back' | 'overlay' };
                       onUpdateNode(node.id, { interactions: next });
                     }}
                   >
-                    <option value="navigate">On Click → Navigate to</option>
-                    <option value="back">On Click → Back</option>
+                    <option value="navigate">Navigate to Frame</option>
+                    <option value="overlay">Open Frame as Overlay</option>
+                    <option value="back">Navigate Back</option>
                   </select>
                 </label>
-                {inter.action === 'navigate' && (
+                {(inter.action === 'navigate' || inter.action === 'overlay') && (
                   <label className="field-label">
                     Target Frame
                     <select

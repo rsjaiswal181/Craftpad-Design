@@ -1,19 +1,25 @@
 import { useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Circle,
   Component,
   CopyPlus,
   Eye,
   EyeOff,
+  FolderKanban,
   Frame,
   Layers,
   Lock,
   Plus,
+  Search,
   Square,
+  Star,
+  Triangle,
   Type,
   Unlock,
 } from 'lucide-react';
-import { createId, type DesignDocument, type DesignNode } from '@craftpad/shared';
+import { type DesignDocument, type DesignNode } from '@craftpad/shared';
 
 interface LeftSidebarProps {
   doc: DesignDocument;
@@ -24,11 +30,17 @@ interface LeftSidebarProps {
   onUpdateNode: (nodeId: string, patch: Partial<DesignNode>) => void;
   onInstantiateComponent: (componentId: string) => void;
   onCreateComponent: () => void;
+  onReorderLayer?: (nodeId: string, dir: 'up' | 'down') => void;
+  onGroup?: () => void;
+  onUngroup?: () => void;
 }
 
 function NodeIcon({ type }: { type: DesignNode['type'] }) {
   if (type === 'frame') return <Frame size={13} aria-hidden="true" />;
   if (type === 'ellipse') return <Circle size={13} aria-hidden="true" />;
+  if (type === 'polygon') return <Triangle size={13} aria-hidden="true" />;
+  if (type === 'star') return <Star size={13} aria-hidden="true" />;
+  if (type === 'group') return <FolderKanban size={13} aria-hidden="true" />;
   if (type === 'text') return <Type size={13} aria-hidden="true" />;
   if (type === 'component' || type === 'instance') {
     return <Component size={13} color="#a855f7" aria-hidden="true" />;
@@ -39,12 +51,24 @@ function NodeIcon({ type }: { type: DesignNode['type'] }) {
 export function LeftSidebar(props: LeftSidebarProps) {
   const { doc, selectedIds } = props;
   const [tab, setTab] = useState<'layers' | 'assets'>('layers');
+  const [layerQuery, setLayerQuery] = useState('');
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const activePage = doc.pages.find((p) => p.id === doc.activePageId) ?? doc.pages[0];
   const components = Object.values(doc.components);
+  const normalizedQuery = layerQuery.trim().toLowerCase();
+
+  const matchesQuery = (nodeId: string): boolean => {
+    if (!normalizedQuery) return true;
+    const node = doc.nodes[nodeId];
+    if (!node) return false;
+    if (node.name.toLowerCase().includes(normalizedQuery)) return true;
+    return Boolean(node.children?.some((cid) => matchesQuery(cid)));
+  };
 
   const renderLayerTree = (nodeId: string, depth: number) => {
     const node = doc.nodes[nodeId];
-    if (!node) return null;
+    if (!node || !matchesQuery(nodeId)) return null;
     const isSelected = selectedIds.includes(node.id);
 
     return (
@@ -64,20 +88,81 @@ export function LeftSidebar(props: LeftSidebarProps) {
           }}
         >
           <NodeIcon type={node.type} />
-          <span
-            style={{
-              flex: 1,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              color:
-                node.type === 'component' || node.type === 'instance'
-                  ? '#c084fc'
-                  : undefined,
-            }}
-          >
-            {node.name}
-          </span>
+          {renamingId === node.id ? (
+            <input
+              autoFocus
+              aria-label={`Rename ${node.name}`}
+              className="field-input"
+              style={{ flex: 1, padding: '2px 4px', fontSize: 12 }}
+              value={renameDraft}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onBlur={() => {
+                if (renameDraft.trim()) {
+                  props.onUpdateNode(node.id, { name: renameDraft.trim() });
+                }
+                setRenamingId(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  if (renameDraft.trim()) {
+                    props.onUpdateNode(node.id, { name: renameDraft.trim() });
+                  }
+                  setRenamingId(null);
+                } else if (e.key === 'Escape') {
+                  setRenamingId(null);
+                }
+              }}
+            />
+          ) : (
+            <span
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                setRenamingId(node.id);
+                setRenameDraft(node.name);
+              }}
+              style={{
+                flex: 1,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                color:
+                  node.type === 'component' || node.type === 'instance'
+                    ? '#c084fc'
+                    : undefined,
+              }}
+            >
+              {node.name}
+            </span>
+          )}
+          {isSelected && props.onReorderLayer && (
+            <>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ minInlineSize: 20, minBlockSize: 20, paddingInline: 2 }}
+                aria-label={`Move ${node.name} forward`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  props.onReorderLayer?.(node.id, 'up');
+                }}
+              >
+                <ArrowUp size={11} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ minInlineSize: 20, minBlockSize: 20, paddingInline: 2 }}
+                aria-label={`Move ${node.name} backward`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  props.onReorderLayer?.(node.id, 'down');
+                }}
+              >
+                <ArrowDown size={11} aria-hidden="true" />
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="icon-btn"
@@ -169,13 +254,43 @@ export function LeftSidebar(props: LeftSidebarProps) {
 
       <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
         {tab === 'layers' ? (
-          activePage && activePage.rootIds.length > 0 ? (
-            [...activePage.rootIds].reverse().map((rid) => renderLayerTree(rid, 0))
-          ) : (
-            <p style={{ color: 'var(--text-muted)', fontSize: 12, padding: 8 }}>
-              Draw a frame or shape to add layers.
-            </p>
-          )
+          <>
+            <div style={{ display: 'flex', gap: 6, marginBottom: 8, alignItems: 'center' }}>
+              <div style={{ position: 'relative', flex: 1 }}>
+                <Search
+                  size={12}
+                  aria-hidden="true"
+                  style={{ position: 'absolute', left: 8, top: 8, color: 'var(--text-muted)' }}
+                />
+                <input
+                  aria-label="Search layers"
+                  className="field-input"
+                  style={{ paddingInlineStart: 26, fontSize: 11 }}
+                  placeholder="Search layers…"
+                  value={layerQuery}
+                  onChange={(e) => setLayerQuery(e.target.value)}
+                />
+              </div>
+              {selectedIds.length >= 2 && props.onGroup && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Group Selected"
+                  title="Group Selection (⌘G)"
+                  onClick={props.onGroup}
+                >
+                  <FolderKanban size={13} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            {activePage && activePage.rootIds.length > 0 ? (
+              [...activePage.rootIds].reverse().map((rid) => renderLayerTree(rid, 0))
+            ) : (
+              <p style={{ color: 'var(--text-muted)', fontSize: 12, padding: 8 }}>
+                Draw a frame or shape to add layers.
+              </p>
+            )}
+          </>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <button

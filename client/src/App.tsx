@@ -9,7 +9,13 @@ import { PrototypePlayer } from './components/PrototypePlayer.js';
 import { RightInspector } from './components/RightInspector.js';
 import { TopBar } from './components/TopBar.js';
 import { WorkspaceHub } from './components/WorkspaceHub.js';
-import { downloadTextFile, exportPageToSvg } from './engine/export.js';
+import {
+  downloadBytesFile,
+  downloadTextFile,
+  exportCanvasToPdfBytes,
+  exportPageToSvg,
+} from './engine/export.js';
+import { getAbsoluteBounds } from './engine/geometry.js';
 import { renderDesignCanvas } from './engine/renderer.js';
 import { useDesignStore } from './state/useDesignStore.js';
 
@@ -23,7 +29,10 @@ export function App() {
   const [prototypeOpen, setPrototypeOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [collabOpen, setCollabOpen] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versionLabel, setVersionLabel] = useState('');
   const collabDialogRef = useRef<HTMLDialogElement>(null);
+  const versionsDialogRef = useRef<HTMLDialogElement>(null);
 
   const store = useDesignStore(projectId, Boolean(userSession));
 
@@ -84,6 +93,18 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === 'd') {
         e.preventDefault();
         store.duplicateSelected();
+      } else if (mod && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        store.copySelected();
+      } else if (mod && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        store.pasteClipboard();
+      } else if (mod && e.key.toLowerCase() === 'g' && !e.shiftKey) {
+        e.preventDefault();
+        store.groupSelected();
+      } else if (mod && e.key.toLowerCase() === 'g' && e.shiftKey) {
+        e.preventDefault();
+        store.ungroupSelected();
       } else if ((e.key === 'Backspace' || e.key === 'Delete') && store.selectedIds.length > 0) {
         e.preventDefault();
         store.deleteSelected();
@@ -91,12 +112,34 @@ export function App() {
       else if (!mod && e.key.toLowerCase() === 'f') store.setTool('frame');
       else if (!mod && e.key.toLowerCase() === 'r') store.setTool('rect');
       else if (!mod && e.key.toLowerCase() === 'o') store.setTool('ellipse');
+      else if (!mod && e.key.toLowerCase() === 'l' && e.shiftKey) store.setTool('arrow');
       else if (!mod && e.key.toLowerCase() === 'l') store.setTool('line');
+      else if (!mod && e.key.toLowerCase() === 'p' && e.shiftKey) store.setTool('pencil');
       else if (!mod && e.key.toLowerCase() === 'p') store.setTool('path');
+      else if (!mod && e.key.toLowerCase() === 'y' && e.shiftKey) store.setTool('polygon');
+      else if (!mod && e.key.toLowerCase() === 's' && e.shiftKey) store.setTool('star');
       else if (!mod && e.key.toLowerCase() === 't') store.setTool('text');
       else if (!mod && e.key.toLowerCase() === 'c') store.setTool('comment');
       else if (!mod && e.key.toLowerCase() === 'h') store.setTool('hand');
-      else if (e.shiftKey && e.key === '!') store.zoomToFit();
+      else if (e.shiftKey && (e.code === 'Digit1' || e.key === '!')) store.zoomToFit();
+      else if (e.shiftKey && (e.code === 'Digit2' || e.key === '@')) store.zoomToSelection();
+      else if (
+        !mod &&
+        store.selectedIds.length > 0 &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+        const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+        const updates = store.selectedIds
+          .map((id) => store.doc?.nodes[id])
+          .filter((n): n is NonNullable<typeof n> => Boolean(n && !n.locked))
+          .map((n) => ({ nodeId: n.id, patch: { x: n.x + dx, y: n.y + dy } }));
+        if (updates.length > 0) {
+          store.sendOp({ type: 'batch_update_nodes', updates });
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -109,34 +152,80 @@ export function App() {
     else if (!collabOpen && dialog.open) dialog.close();
   }, [collabOpen]);
 
-  const handleExportPng = () => {
-    if (!store.doc) return;
+  useEffect(() => {
+    const dialog = versionsDialogRef.current;
+    if (!dialog) return;
+    if (versionsOpen && !dialog.open) dialog.showModal();
+    else if (!versionsOpen && dialog.open) dialog.close();
+  }, [versionsOpen]);
+
+  const renderPageToOffscreenCanvas = (): HTMLCanvasElement | null => {
+    if (!store.doc) return null;
+    const page = store.doc.pages.find((p) => p.id === store.doc!.activePageId);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const rid of page?.rootIds ?? []) {
+      const box = getAbsoluteBounds(store.doc.nodes, rid);
+      if (!box) continue;
+      minX = Math.min(minX, box.x);
+      minY = Math.min(minY, box.y);
+      maxX = Math.max(maxX, box.x + box.width);
+      maxY = Math.max(maxY, box.y + box.height);
+    }
+    const pad = 40;
+    const width = Number.isFinite(minX) ? Math.max(400, Math.ceil(maxX - minX + pad * 2)) : 1600;
+    const height = Number.isFinite(minY) ? Math.max(300, Math.ceil(maxY - minY + pad * 2)) : 1000;
+    const panX = Number.isFinite(minX) ? -minX + pad : 40;
+    const panY = Number.isFinite(minY) ? -minY + pad : 40;
+
     const offscreen = document.createElement('canvas');
-    offscreen.width = 1600;
-    offscreen.height = 1000;
+    offscreen.width = Math.min(4096, width);
+    offscreen.height = Math.min(4096, height);
+    const scale = Math.min(offscreen.width / width, offscreen.height / height);
     const ctx = offscreen.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return null;
     renderDesignCanvas(ctx, {
       doc: store.doc,
       pageId: store.doc.activePageId,
       selectedIds: [],
       hoveredId: null,
-      pan: { x: 40, y: 40 },
-      zoom: 0.75,
-      width: 1600,
-      height: 1000,
+      pan: { x: panX * scale, y: panY * scale },
+      zoom: scale,
+      width: offscreen.width,
+      height: offscreen.height,
       dpr: 1,
+      theme: store.theme,
+      showGrid: false,
+      showRulers: false,
       mode: 'design',
       snapGuides: [],
       marqueeBox: null,
       draftPathPoints: [],
       peers: [],
     });
+    return offscreen;
+  };
+
+  const handleExportPng = () => {
+    if (!store.doc) return;
+    const offscreen = renderPageToOffscreenCanvas();
+    if (!offscreen) return;
     const link = document.createElement('a');
     const safeName = store.doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
     link.download = `${safeName}.png`;
     link.href = offscreen.toDataURL('image/png');
     link.click();
+  };
+
+  const handleExportPdf = () => {
+    if (!store.doc) return;
+    const offscreen = renderPageToOffscreenCanvas();
+    if (!offscreen) return;
+    const pdfBytes = exportCanvasToPdfBytes(offscreen);
+    const safeName = store.doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
+    downloadBytesFile(`${safeName}.pdf`, pdfBytes, 'application/pdf');
   };
 
   if (!authChecked) {
@@ -185,12 +274,18 @@ export function App() {
 
   const commands: PaletteCommand[] = [
     { id: 'fit', label: 'Zoom to Fit', shortcut: 'Shift+1', run: store.zoomToFit },
+    { id: 'fit-sel', label: 'Zoom to Selection', shortcut: 'Shift+2', run: store.zoomToSelection },
     { id: 'present', label: 'Present Prototype', run: () => setPrototypeOpen(true) },
+    { id: 'grid', label: `${store.showGrid ? 'Hide' : 'Show'} Canvas Grid`, run: () => store.setShowGrid((v) => !v) },
+    { id: 'rulers', label: `${store.showRulers ? 'Hide' : 'Show'} Rulers`, run: () => store.setShowRulers((v) => !v) },
+    { id: 'group', label: 'Group Selected Layers', shortcut: '⌘G', run: store.groupSelected },
+    { id: 'ungroup', label: 'Ungroup Layers', shortcut: '⌘⇧G', run: store.ungroupSelected },
     {
       id: 'component',
       label: 'Create Component from Selection',
       run: store.createComponentFromSelection,
     },
+    { id: 'checkpoint', label: 'Save Version Checkpoint', run: () => setVersionsOpen(true) },
     {
       id: 'theme',
       label: `Switch to ${store.theme === 'dark' ? 'Light' : 'Dark'} Mode`,
@@ -207,7 +302,35 @@ export function App() {
         ),
     },
     { id: 'export-png', label: 'Export Canvas as PNG', run: handleExportPng },
+    { id: 'export-pdf', label: 'Export Page as PDF', run: handleExportPdf },
   ];
+
+  const handleUploadImage = (dataUrl: string, width: number, height: number, name: string) => {
+    const id = createId('img');
+    store.sendOp({
+      type: 'add_node',
+      pageId: activeDoc.activePageId,
+      node: {
+        id,
+        type: 'image',
+        name,
+        parentId: null,
+        x: Math.round((-store.pan.x + 220) / store.zoom),
+        y: Math.round((-store.pan.y + 160) / store.zoom),
+        width,
+        height,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        imageUrl: dataUrl,
+        fills: [],
+        strokes: [],
+        effects: [],
+      },
+    });
+    store.updateSelection([id]);
+  };
 
   return (
     <div className="studio-shell">
@@ -220,6 +343,10 @@ export function App() {
         zoomToFit={store.zoomToFit}
         theme={store.theme}
         toggleTheme={() => store.setTheme(store.theme === 'dark' ? 'light' : 'dark')}
+        showGrid={store.showGrid}
+        toggleGrid={() => store.setShowGrid((v) => !v)}
+        showRulers={store.showRulers}
+        toggleRulers={() => store.setShowRulers((v) => !v)}
         canUndo={store.canUndo}
         canRedo={store.canRedo}
         onUndo={store.undo}
@@ -229,9 +356,12 @@ export function App() {
         onOpenPrototype={() => setPrototypeOpen(true)}
         onOpenCommandPalette={() => setPaletteOpen(true)}
         onOpenCollabModal={() => setCollabOpen(true)}
+        onOpenVersionsModal={() => setVersionsOpen(true)}
+        onUploadImage={handleUploadImage}
         peers={store.peers}
         wsStatus={store.wsStatus}
         onExportPng={handleExportPng}
+        onExportPdf={handleExportPdf}
       />
 
       <div className="workspace-body">
@@ -298,6 +428,9 @@ export function App() {
           onUpdateNode={store.updateNode}
           onInstantiateComponent={store.instantiateComponent}
           onCreateComponent={store.createComponentFromSelection}
+          onReorderLayer={store.reorderLayer}
+          onGroup={store.groupSelected}
+          onUngroup={store.ungroupSelected}
         />
 
         <DesignCanvas
@@ -308,12 +441,23 @@ export function App() {
           setTool={store.setTool}
           mode={store.mode}
           theme={store.theme}
+          showGrid={store.showGrid}
+          showRulers={store.showRulers}
           zoom={store.zoom}
           setZoom={store.setZoom}
           pan={store.pan}
           setPan={store.setPan}
           onSendOp={store.sendOp}
           onUpdateNode={store.updateNode}
+          onPushUndoSnapshot={store.pushUndoSnapshot}
+          onCopy={store.copySelected}
+          onPaste={store.pasteClipboard}
+          onDuplicate={store.duplicateSelected}
+          onGroup={store.groupSelected}
+          onUngroup={store.ungroupSelected}
+          onDelete={store.deleteSelected}
+          onReorderLayer={store.reorderLayer}
+          onViewportResize={store.setViewportSize}
           onSendPresence={store.sendPresence}
           peers={store.peers}
           userProfile={store.userProfile}
@@ -328,8 +472,111 @@ export function App() {
           onDeleteSelected={store.deleteSelected}
           onDuplicateSelected={store.duplicateSelected}
           onCreateComponent={store.createComponentFromSelection}
+          onDetachInstance={store.detachSelectedInstance}
+          onGroupSelected={store.groupSelected}
+          onUngroupSelected={store.ungroupSelected}
+          onAlignSelected={store.alignSelected}
+          onDistributeSelected={store.distributeSelected}
         />
       </div>
+
+      <footer
+        aria-label="Canvas Status Bar"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '4px 12px',
+          fontSize: 11,
+          color: 'var(--text-muted)',
+          background: 'var(--bg-panel)',
+          borderBlockStart: '1px solid var(--border-subtle)',
+        }}
+      >
+        <span>
+          Zoom: {Math.round(store.zoom * 100)}% · {Object.keys(activeDoc.nodes).length} objects ·{' '}
+          {store.selectedIds.length} selected
+        </span>
+        <span>
+          Sync: {store.wsStatus === 'connected' ? 'Live WebSocket' : store.wsStatus === 'connecting' ? 'Reconnecting…' : 'Offline (HTTP fallback)'} · v{activeDoc.version}
+        </span>
+      </footer>
+
+      <dialog
+        ref={versionsDialogRef}
+        aria-labelledby="versions-title"
+        onClose={() => setVersionsOpen(false)}
+        style={{ inlineSize: 440 }}
+      >
+        <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <h1 id="versions-title" style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
+            Version Checkpoints
+          </h1>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              store.saveVersionSnapshot(versionLabel);
+              setVersionLabel('');
+            }}
+            style={{ display: 'flex', gap: 8 }}
+          >
+            <input
+              aria-label="Checkpoint label"
+              className="field-input"
+              placeholder="Checkpoint label…"
+              value={versionLabel}
+              onChange={(e) => setVersionLabel(e.target.value)}
+            />
+            <button type="submit" className="primary-btn">
+              Save Checkpoint
+            </button>
+          </form>
+          <div style={{ maxBlockSize: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {store.versionSnapshots.length === 0 ? (
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+                No saved checkpoints yet for this project.
+              </p>
+            ) : (
+              store.versionSnapshots.map((v) => (
+                <div
+                  key={v.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-elevated)',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 600 }}>{v.label}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      {new Date(v.savedAt).toLocaleTimeString()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => {
+                      store.restoreVersionSnapshot(v.id);
+                      setVersionsOpen(false);
+                    }}
+                  >
+                    Restore
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="button" className="secondary-btn" onClick={() => setVersionsOpen(false)}>
+              Close
+            </button>
+          </div>
+        </div>
+      </dialog>
 
       <PrototypePlayer
         open={prototypeOpen}

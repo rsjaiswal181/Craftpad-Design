@@ -10,7 +10,7 @@ import {
   type DesignOperation,
 } from '@craftpad/shared';
 import { apiFetch } from '../api.js';
-import { computeAutoLayoutPatches } from '../engine/geometry.js';
+import { computeAutoLayoutPatches, getAbsoluteBounds } from '../engine/geometry.js';
 
 export type ActiveTool =
   | 'select'
@@ -18,10 +18,21 @@ export type ActiveTool =
   | 'rect'
   | 'ellipse'
   | 'line'
+  | 'arrow'
+  | 'polygon'
+  | 'star'
+  | 'pencil'
   | 'text'
   | 'path'
   | 'hand'
   | 'comment';
+
+export interface VersionSnapshot {
+  id: string;
+  label: string;
+  savedAt: string;
+  document: DesignDocument;
+}
 
 export type InspectorMode = 'design' | 'prototype' | 'inspect';
 
@@ -48,11 +59,23 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     const saved = localStorage.getItem('craftpad_theme');
     return saved === 'light' ? 'light' : 'dark';
   });
+  const [showGrid, setShowGrid] = useState(true);
+  const [showRulers, setShowRulers] = useState(false);
   const [peers, setPeers] = useState<CollaboratorPresence[]>([]);
   const [wsStatus, setWsStatus] = useState<'disconnected' | 'connecting' | 'connected'>(
     'disconnected',
   );
   const [userProfile, setUserProfile] = useState(randomUserProfile);
+  const [versionSnapshots, setVersionSnapshots] = useState<VersionSnapshot[]>(() => {
+    if (!projectId) return [];
+    try {
+      const raw = localStorage.getItem(`craftpad_versions_${projectId}`);
+      return raw ? (JSON.parse(raw) as VersionSnapshot[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const clipboardRef = useRef<DesignNode[][]>([]);
 
   const undoStackRef = useRef<DesignDocument[]>([]);
   const redoStackRef = useRef<DesignDocument[]>([]);
@@ -61,6 +84,8 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
   const clientIdRef = useRef<string | null>(null);
   const docRef = useRef<DesignDocument | null>(null);
   const pendingOpIdsRef = useRef<Set<string>>(new Set());
+  const viewportSizeRef = useRef<{ width: number; height: number }>({ width: 960, height: 720 });
+  const reconnectAttemptRef = useRef(0);
 
   docRef.current = doc;
 
@@ -87,49 +112,71 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     }
 
     let disposed = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     undoStackRef.current = [];
     redoStackRef.current = [];
     syncHistoryFlags();
-    setWsStatus('connecting');
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.addEventListener('open', () => {
+    const connectWs = () => {
       if (disposed) return;
-      setWsStatus('connected');
-      const joinMsg: CollabClientMessage = {
-        type: 'join',
-        projectId,
-        name: userProfile.name,
-        color: userProfile.color,
-      };
-      ws.send(JSON.stringify(joinMsg));
-    });
+      setWsStatus('connecting');
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws`;
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
 
-    ws.addEventListener('message', (event) => {
-      if (disposed) return;
-      const msg = JSON.parse(event.data as string) as CollabServerMessage;
-      if (msg.type === 'init') {
-        clientIdRef.current = msg.clientId;
-        setDoc(msg.document);
-        setPeers(msg.peers.filter((p) => p.clientId !== msg.clientId));
-      } else if (msg.type === 'presence_update') {
-        setPeers(msg.peers.filter((p) => p.clientId !== clientIdRef.current));
-      } else if (msg.type === 'op_applied') {
-        if (pendingOpIdsRef.current.has(msg.opId)) {
-          pendingOpIdsRef.current.delete(msg.opId);
-          return;
+      ws.addEventListener('open', () => {
+        if (disposed) return;
+        reconnectAttemptRef.current = 0;
+        setWsStatus('connected');
+        const joinMsg: CollabClientMessage = {
+          type: 'join',
+          projectId,
+          name: userProfile.name,
+          color: userProfile.color,
+        };
+        ws.send(JSON.stringify(joinMsg));
+      });
+
+      ws.addEventListener('message', (event) => {
+        if (disposed) return;
+        const msg = JSON.parse(event.data as string) as CollabServerMessage;
+        if (msg.type === 'init') {
+          clientIdRef.current = msg.clientId;
+          setDoc((prev) => {
+            if (!prev) return msg.document;
+            // Preserve newer local edits if reconnecting after offline work
+            return prev.version > msg.document.version ? prev : msg.document;
+          });
+          setPeers(msg.peers.filter((p) => p.clientId !== msg.clientId));
+        } else if (msg.type === 'presence_update') {
+          setPeers(msg.peers.filter((p) => p.clientId !== clientIdRef.current));
+        } else if (msg.type === 'op_applied') {
+          if (pendingOpIdsRef.current.has(msg.opId)) {
+            pendingOpIdsRef.current.delete(msg.opId);
+            return;
+          }
+          setDoc((prev) => (prev ? applyOperation(prev, msg.op) : prev));
+        } else if (msg.type === 'document_replaced') {
+          if (pendingOpIdsRef.current.has(msg.opId)) {
+            pendingOpIdsRef.current.delete(msg.opId);
+            return;
+          }
+          setDoc(msg.document);
         }
-        setDoc((prev) => (prev ? applyOperation(prev, msg.op) : prev));
-      }
-    });
+      });
 
-    ws.addEventListener('close', () => {
-      if (!disposed) setWsStatus('disconnected');
-    });
+      ws.addEventListener('close', () => {
+        if (disposed) return;
+        setWsStatus('disconnected');
+        wsRef.current = null;
+        const delay = Math.min(5000, 500 * Math.pow(2, reconnectAttemptRef.current));
+        reconnectAttemptRef.current += 1;
+        reconnectTimer = setTimeout(connectWs, delay);
+      });
+    };
+
+    connectWs();
 
     // Fallback HTTP fetch in case WS takes a moment
     apiFetch(`/api/projects/${projectId}`)
@@ -143,7 +190,8 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
 
     return () => {
       disposed = true;
-      ws.close();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      wsRef.current?.close();
       wsRef.current = null;
     };
   }, [projectId, authenticated, userProfile.color, userProfile.name, syncHistoryFlags]);
@@ -210,44 +258,130 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     [sendPresence],
   );
 
+  const syncReplacedDocument = useCallback((nextDoc: DesignDocument) => {
+    const ws = wsRef.current;
+    const opId = createId('sync');
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      pendingOpIdsRef.current.add(opId);
+      const msg: CollabClientMessage = {
+        type: 'replace_document',
+        opId,
+        document: nextDoc,
+      };
+      ws.send(JSON.stringify(msg));
+    } else {
+      apiFetch(`/api/projects/${nextDoc.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextDoc),
+      }).catch(() => undefined);
+    }
+  }, []);
+
+  const pushUndoSnapshot = useCallback(
+    (snapshot: DesignDocument) => {
+      undoStackRef.current.push(structuredClone(snapshot));
+      if (undoStackRef.current.length > 80) undoStackRef.current.shift();
+      redoStackRef.current = [];
+      syncHistoryFlags();
+    },
+    [syncHistoryFlags],
+  );
+
   const undo = useCallback(() => {
     const prev = undoStackRef.current.pop();
     const current = docRef.current;
     if (!prev || !current) return;
     redoStackRef.current.push(structuredClone(current));
-    setDoc(prev);
+    const synced = { ...prev, version: current.version + 1, updatedAt: new Date().toISOString() };
+    docRef.current = synced;
+    setDoc(synced);
     syncHistoryFlags();
-    apiFetch(`/api/projects/${current.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(prev),
-    }).catch(() => undefined);
-  }, [syncHistoryFlags]);
+    syncReplacedDocument(synced);
+  }, [syncHistoryFlags, syncReplacedDocument]);
 
   const redo = useCallback(() => {
     const next = redoStackRef.current.pop();
     const current = docRef.current;
     if (!next || !current) return;
     undoStackRef.current.push(structuredClone(current));
-    setDoc(next);
+    const synced = { ...next, version: current.version + 1, updatedAt: new Date().toISOString() };
+    docRef.current = synced;
+    setDoc(synced);
     syncHistoryFlags();
-    apiFetch(`/api/projects/${current.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(next),
-    }).catch(() => undefined);
-  }, [syncHistoryFlags]);
+    syncReplacedDocument(synced);
+  }, [syncHistoryFlags, syncReplacedDocument]);
 
   const updateNode = useCallback(
     (nodeId: string, patch: Partial<DesignNode>, recordHistory = true) => {
       const current = docRef.current;
       if (!current) return;
-      sendOp({ type: 'update_node', nodeId, patch }, recordHistory);
-      const target = current.nodes[nodeId];
-      const layoutParentId = target?.parentId ?? (target?.layoutMode ? target.id : null);
-      if (layoutParentId && current.nodes[layoutParentId]?.layoutMode && current.nodes[layoutParentId].layoutMode !== 'none') {
-        const tempDoc = applyOperation(current, { type: 'update_node', nodeId, patch });
-        const patches = computeAutoLayoutPatches(tempDoc.nodes, layoutParentId);
+      const existing = current.nodes[nodeId];
+      if (!existing) return;
+
+      // Track field-level overrides on component instances cleanly
+      let effectivePatch: Partial<DesignNode> = patch;
+      if (existing.type === 'instance') {
+        const overridden = new Set(existing.overriddenFields ?? []);
+        for (const key of Object.keys(patch)) {
+          if (key !== 'x' && key !== 'y' && key !== 'overriddenFields') {
+            overridden.add(key);
+          }
+        }
+        effectivePatch = { ...patch, overriddenFields: [...overridden] };
+      }
+
+      sendOp({ type: 'update_node', nodeId, patch: effectivePatch }, recordHistory);
+
+      // Propagate non-position changes from component masters to linked instances unless overridden
+      if (existing.type === 'component' && existing.componentId) {
+        const propagatableKeys: Array<keyof DesignNode> = [
+          'fills',
+          'strokes',
+          'effects',
+          'cornerRadius',
+          'fontSize',
+          'fontWeight',
+          'fontFamily',
+          'characters',
+          'textAlign',
+          'letterSpacing',
+          'textDecoration',
+          'sides',
+          'innerRadiusRatio',
+          'width',
+          'height',
+        ];
+        const instanceUpdates: Array<{ nodeId: string; patch: Partial<DesignNode> }> = [];
+        for (const candidate of Object.values(docRef.current?.nodes ?? {})) {
+          if (candidate.type !== 'instance' || candidate.componentId !== existing.componentId) {
+            continue;
+          }
+          const instPatch: Partial<DesignNode> = {};
+          const overrides = new Set(candidate.overriddenFields ?? []);
+          for (const k of propagatableKeys) {
+            if (k in patch && !overrides.has(String(k))) {
+              (instPatch as Record<string, unknown>)[k] = (patch as Record<string, unknown>)[k];
+            }
+          }
+          if (Object.keys(instPatch).length > 0) {
+            instanceUpdates.push({ nodeId: candidate.id, patch: instPatch });
+          }
+        }
+        if (instanceUpdates.length > 0) {
+          sendOp({ type: 'batch_update_nodes', updates: instanceUpdates }, false);
+        }
+      }
+
+      const target = docRef.current?.nodes[nodeId];
+      const layoutParentId =
+        target?.parentId && docRef.current?.nodes[target.parentId]?.layoutMode && docRef.current?.nodes[target.parentId]?.layoutMode !== 'none'
+          ? target.parentId
+          : target?.layoutMode && target.layoutMode !== 'none'
+            ? target.id
+            : null;
+      if (layoutParentId && docRef.current) {
+        const patches = computeAutoLayoutPatches(docRef.current.nodes, layoutParentId);
         if (patches.length > 0) {
           sendOp({ type: 'batch_update_nodes', updates: patches }, false);
         }
@@ -330,32 +464,314 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
       const master = current.nodes[comp.masterNodeId];
       if (!master) return;
 
-      const instId = createId('inst');
-      const instanceNode: DesignNode = {
-        ...structuredClone(master),
-        id: instId,
-        type: 'instance',
-        name: comp.name,
-        parentId: null,
-        componentId: comp.id,
-        x: Math.round((-pan.x + 280) / zoom),
-        y: Math.round((-pan.y + 180) / zoom),
-        children: undefined,
-        characters:
-          master.children
-            ?.map((cid) => current.nodes[cid]?.characters)
-            .find((txt) => Boolean(txt)) ?? master.characters,
+      const clonedNodes: DesignNode[] = [];
+      const cloneInstanceTree = (
+        srcId: string,
+        parentId: string | null,
+        isRootInstance: boolean,
+      ): string => {
+        const orig = current.nodes[srcId];
+        const nextId = createId(isRootInstance ? 'inst' : orig.type);
+        const childIds = orig.children
+          ? orig.children.map((cid) => cloneInstanceTree(cid, nextId, false))
+          : undefined;
+        clonedNodes.push({
+          ...structuredClone(orig),
+          id: nextId,
+          type: isRootInstance ? 'instance' : orig.type,
+          name: isRootInstance ? comp.name : orig.name,
+          parentId,
+          ...(isRootInstance
+            ? {
+                componentId: comp.id,
+                x: Math.round((-pan.x + 280) / zoom),
+                y: Math.round((-pan.y + 180) / zoom),
+              }
+            : {}),
+          ...(childIds ? { children: childIds } : {}),
+        });
+        return nextId;
       };
-      sendOp({ type: 'add_node', pageId: current.activePageId, node: instanceNode });
+
+      const instId = cloneInstanceTree(master.id, null, true);
+      sendOp({
+        type: 'add_subtree',
+        pageId: current.activePageId,
+        rootId: instId,
+        parentId: null,
+        nodes: clonedNodes,
+      });
       updateSelection([instId]);
       setTool('select');
     },
     [pan.x, pan.y, sendOp, updateSelection, zoom],
   );
 
+  const detachSelectedInstance = useCallback(() => {
+    const current = docRef.current;
+    if (!current || selectedIds.length !== 1) return;
+    const node = current.nodes[selectedIds[0]];
+    if (node?.type === 'instance') {
+      sendOp({ type: 'detach_instance', nodeId: node.id });
+    }
+  }, [selectedIds, sendOp]);
+
+  const groupSelected = useCallback(() => {
+    const current = docRef.current;
+    if (!current || selectedIds.length < 2) return;
+    const groupId = createId('grp');
+    sendOp({
+      type: 'group_nodes',
+      pageId: current.activePageId,
+      groupId,
+      name: 'Group',
+      nodeIds: selectedIds,
+    });
+    updateSelection([groupId]);
+  }, [selectedIds, sendOp, updateSelection]);
+
+  const ungroupSelected = useCallback(() => {
+    const current = docRef.current;
+    if (!current || selectedIds.length !== 1) return;
+    const grp = current.nodes[selectedIds[0]];
+    if (!grp || grp.type !== 'group') return;
+    const childIds = [...(grp.children ?? [])];
+    sendOp({ type: 'ungroup_node', pageId: current.activePageId, groupId: grp.id });
+    updateSelection(childIds);
+  }, [selectedIds, sendOp, updateSelection]);
+
+  const reorderLayer = useCallback(
+    (nodeId: string, direction: 'up' | 'down') => {
+      const current = docRef.current;
+      if (!current) return;
+      sendOp({ type: 'reorder_layer', pageId: current.activePageId, nodeId, direction });
+    },
+    [sendOp],
+  );
+
+  const alignSelected = useCallback(
+    (mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => {
+      const current = docRef.current;
+      if (!current || selectedIds.length < 2) return;
+      const items = selectedIds
+        .map((id) => ({ id, node: current.nodes[id], abs: getAbsoluteBounds(current.nodes, id) }))
+        .filter(
+          (item): item is { id: string; node: DesignNode; abs: NonNullable<ReturnType<typeof getAbsoluteBounds>> } =>
+            Boolean(item.node && item.abs && !item.node.locked),
+        );
+      if (items.length < 2) return;
+      const minX = Math.min(...items.map((i) => i.abs.x));
+      const maxX = Math.max(...items.map((i) => i.abs.x + i.abs.width));
+      const minY = Math.min(...items.map((i) => i.abs.y));
+      const maxY = Math.max(...items.map((i) => i.abs.y + i.abs.height));
+      const midX = (minX + maxX) / 2;
+      const midY = (minY + maxY) / 2;
+
+      const updates = items.map(({ id, node, abs }) => {
+        let dx = 0;
+        let dy = 0;
+        if (mode === 'left') dx = minX - abs.x;
+        else if (mode === 'center') dx = midX - (abs.x + abs.width / 2);
+        else if (mode === 'right') dx = maxX - (abs.x + abs.width);
+        else if (mode === 'top') dy = minY - abs.y;
+        else if (mode === 'middle') dy = midY - (abs.y + abs.height / 2);
+        else if (mode === 'bottom') dy = maxY - (abs.y + abs.height);
+        return {
+          nodeId: id,
+          patch: { x: Math.round(node.x + dx), y: Math.round(node.y + dy) },
+        };
+      });
+      sendOp({ type: 'batch_update_nodes', updates });
+    },
+    [selectedIds, sendOp],
+  );
+
+  const distributeSelected = useCallback(
+    (axis: 'horizontal' | 'vertical') => {
+      const current = docRef.current;
+      if (!current || selectedIds.length < 3) return;
+      const items = selectedIds
+        .map((id) => ({ id, node: current.nodes[id], abs: getAbsoluteBounds(current.nodes, id) }))
+        .filter(
+          (item): item is { id: string; node: DesignNode; abs: NonNullable<ReturnType<typeof getAbsoluteBounds>> } =>
+            Boolean(item.node && item.abs && !item.node.locked),
+        );
+      if (items.length < 3) return;
+      items.sort((a, b) => (axis === 'horizontal' ? a.abs.x - b.abs.x : a.abs.y - b.abs.y));
+      const first = items[0].abs;
+      const last = items[items.length - 1].abs;
+      const totalSpan =
+        axis === 'horizontal' ? last.x + last.width - first.x : last.y + last.height - first.y;
+      const totalSizes = items.reduce(
+        (acc, it) => acc + (axis === 'horizontal' ? it.abs.width : it.abs.height),
+        0,
+      );
+      const gap = (totalSpan - totalSizes) / (items.length - 1);
+
+      let cursor = axis === 'horizontal' ? first.x : first.y;
+      const updates = items.map(({ id, node, abs }) => {
+        const delta = cursor - (axis === 'horizontal' ? abs.x : abs.y);
+        cursor += (axis === 'horizontal' ? abs.width : abs.height) + gap;
+        return {
+          nodeId: id,
+          patch:
+            axis === 'horizontal'
+              ? { x: Math.round(node.x + delta) }
+              : { y: Math.round(node.y + delta) },
+        };
+      });
+      sendOp({ type: 'batch_update_nodes', updates });
+    },
+    [selectedIds, sendOp],
+  );
+
+  const copySelected = useCallback(() => {
+    const current = docRef.current;
+    if (!current || selectedIds.length === 0) return;
+    const groups: DesignNode[][] = [];
+    for (const id of selectedIds) {
+      const collect = (nid: string, out: DesignNode[]) => {
+        const n = current.nodes[nid];
+        if (!n) return;
+        out.push(structuredClone(n));
+        n.children?.forEach((cid) => collect(cid, out));
+      };
+      const subtree: DesignNode[] = [];
+      collect(id, subtree);
+      if (subtree.length > 0) groups.push(subtree);
+    }
+    clipboardRef.current = groups;
+  }, [selectedIds]);
+
+  const pasteClipboard = useCallback(() => {
+    const current = docRef.current;
+    if (!current || clipboardRef.current.length === 0) return;
+    const newIds: string[] = [];
+    for (const subtree of clipboardRef.current) {
+      const idMap = new Map<string, string>();
+      for (const n of subtree) {
+        idMap.set(n.id, createId(n.type));
+      }
+      const rootOrig = subtree[0];
+      const rootId = idMap.get(rootOrig.id)!;
+      const cloned: DesignNode[] = subtree.map((n, idx) => ({
+        ...structuredClone(n),
+        id: idMap.get(n.id)!,
+        parentId: idx === 0 ? n.parentId : (n.parentId ? (idMap.get(n.parentId) ?? rootId) : rootId),
+        ...(idx === 0 ? { x: n.x + 24, y: n.y + 24, name: `${n.name} Copy` } : {}),
+        ...(n.children ? { children: n.children.map((cid) => idMap.get(cid) ?? cid) } : {}),
+      }));
+      newIds.push(rootId);
+      sendOp({
+        type: 'add_subtree',
+        pageId: current.activePageId,
+        rootId,
+        parentId: rootOrig.parentId && current.nodes[rootOrig.parentId] ? rootOrig.parentId : null,
+        nodes: cloned,
+      });
+    }
+    updateSelection(newIds);
+  }, [sendOp, updateSelection]);
+
+  const saveVersionSnapshot = useCallback(
+    (label?: string) => {
+      const current = docRef.current;
+      if (!current || !projectId) return;
+      const snap: VersionSnapshot = {
+        id: createId('ver'),
+        label: label?.trim() || `Checkpoint v${current.version}`,
+        savedAt: new Date().toISOString(),
+        document: structuredClone(current),
+      };
+      setVersionSnapshots((prev) => {
+        const next = [snap, ...prev].slice(0, 20);
+        try {
+          localStorage.setItem(`craftpad_versions_${projectId}`, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota issues
+        }
+        return next;
+      });
+    },
+    [projectId],
+  );
+
+  const restoreVersionSnapshot = useCallback(
+    (snapshotId: string) => {
+      const snap = versionSnapshots.find((s) => s.id === snapshotId);
+      const current = docRef.current;
+      if (!snap || !current) return;
+      pushUndoSnapshot(current);
+      const restored: DesignDocument = {
+        ...structuredClone(snap.document),
+        id: current.id,
+        version: current.version + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      docRef.current = restored;
+      setDoc(restored);
+      syncReplacedDocument(restored);
+    },
+    [pushUndoSnapshot, syncReplacedDocument, versionSnapshots],
+  );
+
+  const fitBoundsToViewport = useCallback((nodeIds: string[]) => {
+    const current = docRef.current;
+    if (!current || nodeIds.length === 0) {
+      setZoom(0.65);
+      setPan({ x: 80, y: 60 });
+      return;
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const id of nodeIds) {
+      const box = getAbsoluteBounds(current.nodes, id);
+      if (!box) continue;
+      minX = Math.min(minX, box.x);
+      minY = Math.min(minY, box.y);
+      maxX = Math.max(maxX, box.x + box.width);
+      maxY = Math.max(maxY, box.y + box.height);
+    }
+    if (!Number.isFinite(minX)) {
+      setZoom(0.65);
+      setPan({ x: 80, y: 60 });
+      return;
+    }
+    const { width, height } = viewportSizeRef.current;
+    const bw = Math.max(1, maxX - minX);
+    const bh = Math.max(1, maxY - minY);
+    const pad = 72;
+    const nextZoom = Math.max(
+      0.1,
+      Math.min(2, Math.min((width - pad * 2) / bw, (height - pad * 2) / bh)),
+    );
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    setZoom(nextZoom);
+    setPan({
+      x: Math.round(width / 2 - cx * nextZoom),
+      y: Math.round(height / 2 - cy * nextZoom),
+    });
+  }, []);
+
   const zoomToFit = useCallback(() => {
-    setZoom(0.65);
-    setPan({ x: 80, y: 60 });
+    const current = docRef.current;
+    const page = current?.pages.find((p) => p.id === current.activePageId);
+    fitBoundsToViewport(page?.rootIds ?? []);
+  }, [fitBoundsToViewport]);
+
+  const zoomToSelection = useCallback(() => {
+    if (selectedIds.length > 0) {
+      fitBoundsToViewport(selectedIds);
+    } else {
+      zoomToFit();
+    }
+  }, [fitBoundsToViewport, selectedIds, zoomToFit]);
+
+  const setViewportSize = useCallback((width: number, height: number) => {
+    viewportSizeRef.current = { width, height };
   }, []);
 
   const updateUserProfile = useCallback(
@@ -391,6 +807,10 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     setPan,
     theme,
     setTheme,
+    showGrid,
+    setShowGrid,
+    showRulers,
+    setShowRulers,
     peers,
     wsStatus,
     userProfile,
@@ -400,6 +820,8 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     canRedo: historyMeta.canRedo,
     sendOp,
     sendPresence,
+    pushUndoSnapshot,
+    syncReplacedDocument,
     undo,
     redo,
     updateNode,
@@ -407,6 +829,19 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     duplicateSelected,
     createComponentFromSelection,
     instantiateComponent,
+    detachSelectedInstance,
+    groupSelected,
+    ungroupSelected,
+    reorderLayer,
+    alignSelected,
+    distributeSelected,
+    copySelected,
+    pasteClipboard,
+    versionSnapshots,
+    saveVersionSnapshot,
+    restoreVersionSnapshot,
     zoomToFit,
+    zoomToSelection,
+    setViewportSize,
   };
 }

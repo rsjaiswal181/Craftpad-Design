@@ -14,17 +14,28 @@ const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const RGB_COLOR_RE = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]{1,2000000}$/;
+
 const VALID_NODE_TYPES = new Set<NodeType>([
   'frame',
   'rect',
   'ellipse',
   'line',
+  'arrow',
+  'polygon',
+  'star',
+  'image',
   'text',
   'path',
   'group',
   'component',
   'instance',
 ]);
+
+export function sanitizeImageDataUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  return SAFE_IMAGE_DATA_URL_RE.test(value) ? value : undefined;
+}
 
 export const MAX_DOCUMENT_NODES = 5000;
 export const MAX_DOCUMENT_PAGES = 100;
@@ -122,21 +133,77 @@ export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
     patch.cornerRadius = Math.max(0, Math.min(2000, src.cornerRadius));
   }
   if (typeof src.clipsContent === 'boolean') patch.clipsContent = src.clipsContent;
+  if (typeof src.flipX === 'boolean') patch.flipX = src.flipX;
+  if (typeof src.flipY === 'boolean') patch.flipY = src.flipY;
+  if (typeof src.sides === 'number' && Number.isFinite(src.sides)) {
+    patch.sides = Math.max(3, Math.min(12, Math.round(src.sides)));
+  }
+  if (typeof src.innerRadiusRatio === 'number' && Number.isFinite(src.innerRadiusRatio)) {
+    patch.innerRadiusRatio = Math.max(0.15, Math.min(0.85, src.innerRadiusRatio));
+  }
+  const safeImg = sanitizeImageDataUrl(src.imageUrl);
+  if (safeImg) patch.imageUrl = safeImg;
   if (src.layoutMode === 'none' || src.layoutMode === 'horizontal' || src.layoutMode === 'vertical') {
     patch.layoutMode = src.layoutMode;
   }
   if (typeof src.itemSpacing === 'number' && Number.isFinite(src.itemSpacing)) {
     patch.itemSpacing = Math.max(0, Math.min(1000, src.itemSpacing));
   }
+  if (typeof src.paddingTop === 'number' && Number.isFinite(src.paddingTop)) {
+    patch.paddingTop = Math.max(0, Math.min(500, src.paddingTop));
+  }
+  if (typeof src.paddingRight === 'number' && Number.isFinite(src.paddingRight)) {
+    patch.paddingRight = Math.max(0, Math.min(500, src.paddingRight));
+  }
+  if (typeof src.paddingBottom === 'number' && Number.isFinite(src.paddingBottom)) {
+    patch.paddingBottom = Math.max(0, Math.min(500, src.paddingBottom));
+  }
+  if (typeof src.paddingLeft === 'number' && Number.isFinite(src.paddingLeft)) {
+    patch.paddingLeft = Math.max(0, Math.min(500, src.paddingLeft));
+  }
+  if (
+    src.primaryAxisAlign === 'start' ||
+    src.primaryAxisAlign === 'center' ||
+    src.primaryAxisAlign === 'end' ||
+    src.primaryAxisAlign === 'space-between'
+  ) {
+    patch.primaryAxisAlign = src.primaryAxisAlign;
+  }
+  if (src.counterAxisAlign === 'start' || src.counterAxisAlign === 'center' || src.counterAxisAlign === 'end') {
+    patch.counterAxisAlign = src.counterAxisAlign;
+  }
+  if (src.sizingHorizontal === 'fixed' || src.sizingHorizontal === 'hug' || src.sizingHorizontal === 'fill') {
+    patch.sizingHorizontal = src.sizingHorizontal;
+  }
+  if (src.sizingVertical === 'fixed' || src.sizingVertical === 'hug' || src.sizingVertical === 'fill') {
+    patch.sizingVertical = src.sizingVertical;
+  }
   if (typeof src.characters === 'string') patch.characters = src.characters.slice(0, 10000);
+  if (typeof src.fontFamily === 'string' && src.fontFamily.trim()) {
+    patch.fontFamily = src.fontFamily.replace(/[<>;{}]/g, '').slice(0, 120);
+  }
   if (typeof src.fontSize === 'number' && Number.isFinite(src.fontSize)) {
     patch.fontSize = Math.max(4, Math.min(400, src.fontSize));
   }
   if (typeof src.fontWeight === 'number' && Number.isFinite(src.fontWeight)) {
     patch.fontWeight = Math.max(100, Math.min(900, src.fontWeight));
   }
+  if (typeof src.lineHeight === 'number' && Number.isFinite(src.lineHeight)) {
+    patch.lineHeight = Math.max(0.8, Math.min(4, src.lineHeight));
+  }
+  if (typeof src.letterSpacing === 'number' && Number.isFinite(src.letterSpacing)) {
+    patch.letterSpacing = Math.max(-10, Math.min(40, src.letterSpacing));
+  }
   if (src.textAlign === 'left' || src.textAlign === 'center' || src.textAlign === 'right') {
     patch.textAlign = src.textAlign;
+  }
+  if (src.textDecoration === 'none' || src.textDecoration === 'underline' || src.textDecoration === 'line-through') {
+    patch.textDecoration = src.textDecoration;
+  }
+  if (Array.isArray(src.overriddenFields)) {
+    patch.overriddenFields = src.overriddenFields
+      .filter((f): f is string => isSafeIdentifier(f))
+      .slice(0, 40);
   }
   if (Array.isArray(src.fills)) {
     patch.fills = src.fills.slice(0, 8).map(sanitizePaint).filter((p): p is Paint => Boolean(p));
@@ -164,7 +231,12 @@ export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
       .map((i, idx) => ({
         id: isSafeIdentifier(i.id) ? i.id : `int_${idx}`,
         trigger: i.trigger === 'on-hover' ? ('on-hover' as const) : ('on-click' as const),
-        action: i.action === 'back' ? ('back' as const) : ('navigate' as const),
+        action:
+          i.action === 'back'
+            ? ('back' as const)
+            : i.action === 'overlay'
+              ? ('overlay' as const)
+              : ('navigate' as const),
         targetFrameId: isSafeIdentifier(i.targetFrameId) ? i.targetFrameId : null,
         transition:
           i.transition === 'dissolve' || i.transition === 'slide-left'
@@ -200,15 +272,32 @@ function validateNode(raw: unknown): DesignNode | null {
     effects: patch.effects ?? [],
     ...(patch.cornerRadius !== undefined ? { cornerRadius: patch.cornerRadius } : {}),
     ...(patch.clipsContent !== undefined ? { clipsContent: patch.clipsContent } : {}),
+    ...(patch.flipX ? { flipX: true } : {}),
+    ...(patch.flipY ? { flipY: true } : {}),
+    ...(patch.sides !== undefined ? { sides: patch.sides } : {}),
+    ...(patch.innerRadiusRatio !== undefined ? { innerRadiusRatio: patch.innerRadiusRatio } : {}),
+    ...(patch.imageUrl !== undefined ? { imageUrl: patch.imageUrl } : {}),
     ...(Array.isArray(r.children)
       ? { children: r.children.filter((c): c is string => isSafeIdentifier(c)) }
       : {}),
     ...(patch.layoutMode ? { layoutMode: patch.layoutMode } : {}),
     ...(patch.itemSpacing !== undefined ? { itemSpacing: patch.itemSpacing } : {}),
+    ...(patch.paddingTop !== undefined ? { paddingTop: patch.paddingTop } : {}),
+    ...(patch.paddingRight !== undefined ? { paddingRight: patch.paddingRight } : {}),
+    ...(patch.paddingBottom !== undefined ? { paddingBottom: patch.paddingBottom } : {}),
+    ...(patch.paddingLeft !== undefined ? { paddingLeft: patch.paddingLeft } : {}),
+    ...(patch.primaryAxisAlign ? { primaryAxisAlign: patch.primaryAxisAlign } : {}),
+    ...(patch.counterAxisAlign ? { counterAxisAlign: patch.counterAxisAlign } : {}),
+    ...(patch.sizingHorizontal ? { sizingHorizontal: patch.sizingHorizontal } : {}),
+    ...(patch.sizingVertical ? { sizingVertical: patch.sizingVertical } : {}),
     ...(patch.characters !== undefined ? { characters: patch.characters } : {}),
+    ...(patch.fontFamily !== undefined ? { fontFamily: patch.fontFamily } : {}),
     ...(patch.fontSize !== undefined ? { fontSize: patch.fontSize } : {}),
     ...(patch.fontWeight !== undefined ? { fontWeight: patch.fontWeight } : {}),
+    ...(patch.lineHeight !== undefined ? { lineHeight: patch.lineHeight } : {}),
+    ...(patch.letterSpacing !== undefined ? { letterSpacing: patch.letterSpacing } : {}),
     ...(patch.textAlign ? { textAlign: patch.textAlign } : {}),
+    ...(patch.textDecoration ? { textDecoration: patch.textDecoration } : {}),
     ...(Array.isArray(r.points)
       ? {
           points: r.points
@@ -219,6 +308,7 @@ function validateNode(raw: unknown): DesignNode | null {
       : {}),
     ...(typeof r.closed === 'boolean' ? { closed: r.closed } : {}),
     ...(isSafeIdentifier(r.componentId) ? { componentId: r.componentId } : {}),
+    ...(patch.overriddenFields ? { overriddenFields: patch.overriddenFields } : {}),
     ...(patch.interactions ? { interactions: patch.interactions } : {}),
   };
 }
@@ -452,6 +542,49 @@ export function validateDesignOperation(
             masterNodeId: c.masterNodeId,
             pageId: src.pageId,
           },
+        },
+      };
+    }
+    case 'detach_instance': {
+      if (!isSafeIdentifier(src.nodeId)) return { ok: false, error: 'Invalid nodeId' };
+      return { ok: true, op: { type: 'detach_instance', nodeId: src.nodeId } };
+    }
+    case 'group_nodes': {
+      if (
+        !isSafeIdentifier(src.pageId) ||
+        !isSafeIdentifier(src.groupId) ||
+        !Array.isArray(src.nodeIds)
+      ) {
+        return { ok: false, error: 'Invalid group_nodes payload' };
+      }
+      return {
+        ok: true,
+        op: {
+          type: 'group_nodes',
+          pageId: src.pageId,
+          groupId: src.groupId,
+          name: typeof src.name === 'string' && src.name.trim() ? src.name.slice(0, 80) : 'Group',
+          nodeIds: src.nodeIds.filter((id): id is string => isSafeIdentifier(id)).slice(0, 200),
+        },
+      };
+    }
+    case 'ungroup_node': {
+      if (!isSafeIdentifier(src.pageId) || !isSafeIdentifier(src.groupId)) {
+        return { ok: false, error: 'Invalid ungroup_node payload' };
+      }
+      return { ok: true, op: { type: 'ungroup_node', pageId: src.pageId, groupId: src.groupId } };
+    }
+    case 'reorder_layer': {
+      if (!isSafeIdentifier(src.pageId) || !isSafeIdentifier(src.nodeId)) {
+        return { ok: false, error: 'Invalid reorder_layer payload' };
+      }
+      return {
+        ok: true,
+        op: {
+          type: 'reorder_layer',
+          pageId: src.pageId,
+          nodeId: src.nodeId,
+          direction: src.direction === 'down' ? 'down' : 'up',
         },
       };
     }

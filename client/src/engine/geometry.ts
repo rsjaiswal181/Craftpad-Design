@@ -89,7 +89,7 @@ export function hitTestPage(
 
     if (node.locked) return null;
 
-    if (node.type === 'line') {
+    if (node.type === 'line' || node.type === 'arrow') {
       const dist = pointToSegmentDistance(wx, wy, absX, absY, absX + node.width, absY + node.height);
       return dist <= 8 ? node.id : null;
     }
@@ -270,24 +270,55 @@ export function computeAutoLayoutPatches(
   const padBottom = container.paddingBottom ?? 16;
   const padLeft = container.paddingLeft ?? 16;
   const gap = container.itemSpacing ?? 12;
+  const primaryAlign = container.primaryAxisAlign ?? 'start';
   const align = container.counterAxisAlign ?? 'start';
   const isRow = container.layoutMode === 'horizontal';
 
   const patches: Array<{ nodeId: string; patch: Partial<DesignNode> }> = [];
-  let cursor = isRow ? padLeft : padTop;
   let maxCross = 0;
+  let sumChildMain = 0;
 
   for (const child of children) {
     maxCross = Math.max(maxCross, isRow ? child.height : child.width);
+    sumChildMain += isRow ? child.width : child.height;
   }
 
   const innerCross = isRow
-    ? Math.max(maxCross, container.height - padTop - padBottom)
-    : Math.max(maxCross, container.width - padLeft - padRight);
+    ? container.sizingVertical === 'hug'
+      ? maxCross
+      : Math.max(maxCross, container.height - padTop - padBottom)
+    : container.sizingHorizontal === 'hug'
+      ? maxCross
+      : Math.max(maxCross, container.width - padLeft - padRight);
+
+  const innerMain = isRow
+    ? Math.max(0, container.width - padLeft - padRight)
+    : Math.max(0, container.height - padTop - padBottom);
+
+  const contentMain = sumChildMain + gap * Math.max(0, children.length - 1);
+  let effectiveGap = gap;
+  let cursor = isRow ? padLeft : padTop;
+  const extraMain = Math.max(0, innerMain - contentMain);
+  if (primaryAlign === 'center') {
+    cursor += extraMain / 2;
+  } else if (primaryAlign === 'end') {
+    cursor += extraMain;
+  } else if (primaryAlign === 'space-between' && children.length > 1 && extraMain > 0) {
+    effectiveGap = gap + extraMain / (children.length - 1);
+  }
 
   for (const child of children) {
     let crossPos = isRow ? padTop : padLeft;
-    const childCross = isRow ? child.height : child.width;
+    let childW = child.width;
+    let childH = child.height;
+
+    if (isRow && child.sizingVertical === 'fill') {
+      childH = Math.max(8, Math.round(innerCross));
+    } else if (!isRow && child.sizingHorizontal === 'fill') {
+      childW = Math.max(8, Math.round(innerCross));
+    }
+
+    const childCross = isRow ? childH : childW;
     if (align === 'center') {
       crossPos += (innerCross - childCross) / 2;
     } else if (align === 'end') {
@@ -295,32 +326,52 @@ export function computeAutoLayoutPatches(
     }
 
     if (isRow) {
-      patches.push({ nodeId: child.id, patch: { x: Math.round(cursor), y: Math.round(crossPos) } });
-      cursor += child.width + gap;
+      patches.push({
+        nodeId: child.id,
+        patch: {
+          x: Math.round(cursor),
+          y: Math.round(crossPos),
+          ...(childH !== child.height ? { height: childH } : {}),
+        },
+      });
+      cursor += childW + effectiveGap;
     } else {
-      patches.push({ nodeId: child.id, patch: { x: Math.round(crossPos), y: Math.round(cursor) } });
-      cursor += child.height + gap;
+      patches.push({
+        nodeId: child.id,
+        patch: {
+          x: Math.round(crossPos),
+          y: Math.round(cursor),
+          ...(childW !== child.width ? { width: childW } : {}),
+        },
+      });
+      cursor += childH + effectiveGap;
     }
   }
 
-  const totalMain = cursor - gap + (isRow ? padRight : padBottom);
-  if (isRow) {
-    patches.push({
-      nodeId: container.id,
-      patch: {
-        width: Math.max(container.width, Math.round(totalMain)),
-        height: Math.max(container.height, Math.round(maxCross + padTop + padBottom)),
-      },
-    });
-  } else {
-    patches.push({
-      nodeId: container.id,
-      patch: {
-        width: Math.max(container.width, Math.round(maxCross + padLeft + padRight)),
-        height: Math.max(container.height, Math.round(totalMain)),
-      },
-    });
-  }
+  const packedMain = sumChildMain + gap * Math.max(0, children.length - 1) + (isRow ? padLeft + padRight : padTop + padBottom);
+  const packedCross = maxCross + (isRow ? padTop + padBottom : padLeft + padRight);
+  const nextWidth = isRow
+    ? container.sizingHorizontal === 'hug'
+      ? Math.max(40, Math.round(packedMain))
+      : Math.max(container.width, Math.round(packedMain))
+    : container.sizingHorizontal === 'hug'
+      ? Math.max(40, Math.round(packedCross))
+      : Math.max(container.width, Math.round(packedCross));
+  const nextHeight = isRow
+    ? container.sizingVertical === 'hug'
+      ? Math.max(40, Math.round(packedCross))
+      : Math.max(container.height, Math.round(packedCross))
+    : container.sizingVertical === 'hug'
+      ? Math.max(40, Math.round(packedMain))
+      : Math.max(container.height, Math.round(packedMain));
+
+  patches.push({
+    nodeId: container.id,
+    patch: {
+      width: nextWidth,
+      height: nextHeight,
+    },
+  });
 
   return patches;
 }

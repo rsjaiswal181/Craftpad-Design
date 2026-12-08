@@ -3,6 +3,10 @@ export type NodeType =
   | 'rect'
   | 'ellipse'
   | 'line'
+  | 'arrow'
+  | 'polygon'
+  | 'star'
+  | 'image'
   | 'text'
   | 'path'
   | 'group'
@@ -11,6 +15,7 @@ export type NodeType =
 
 export type LayoutMode = 'none' | 'horizontal' | 'vertical';
 export type AxisAlign = 'start' | 'center' | 'end' | 'space-between';
+export type SizingMode = 'fixed' | 'hug' | 'fill';
 
 export interface SolidPaint {
   type: 'solid';
@@ -79,7 +84,12 @@ export interface DesignNode {
   cornerRadius?: number;
   clipsContent?: boolean;
   children?: string[];
-  // Auto-layout properties (for frame / component)
+  flipX?: boolean;
+  flipY?: boolean;
+  sides?: number;
+  innerRadiusRatio?: number;
+  imageUrl?: string;
+  // Auto-layout properties (for frame / component / child sizing)
   layoutMode?: LayoutMode;
   itemSpacing?: number;
   paddingTop?: number;
@@ -88,6 +98,8 @@ export interface DesignNode {
   paddingLeft?: number;
   primaryAxisAlign?: AxisAlign;
   counterAxisAlign?: AxisAlign;
+  sizingHorizontal?: SizingMode;
+  sizingVertical?: SizingMode;
   // Text properties
   characters?: string;
   fontSize?: number;
@@ -95,11 +107,14 @@ export interface DesignNode {
   fontFamily?: string;
   textAlign?: 'left' | 'center' | 'right';
   lineHeight?: number;
+  letterSpacing?: number;
+  textDecoration?: 'none' | 'underline' | 'line-through';
   // Path properties
   points?: PathPoint[];
   closed?: boolean;
   // Component / Instance properties
   componentId?: string;
+  overriddenFields?: string[];
   // Prototype interactions
   interactions?: PrototypeInteraction[];
 }
@@ -216,6 +231,28 @@ export type DesignOperation =
       component: ComponentDef;
     }
   | {
+      type: 'detach_instance';
+      nodeId: string;
+    }
+  | {
+      type: 'group_nodes';
+      pageId: string;
+      groupId: string;
+      name: string;
+      nodeIds: string[];
+    }
+  | {
+      type: 'ungroup_node';
+      pageId: string;
+      groupId: string;
+    }
+  | {
+      type: 'reorder_layer';
+      pageId: string;
+      nodeId: string;
+      direction: 'up' | 'down';
+    }
+  | {
       type: 'add_comment';
       comment: DesignComment;
     }
@@ -251,6 +288,11 @@ export type CollabClientMessage =
       opId: string;
       baseVersion: number;
       op: DesignOperation;
+    }
+  | {
+      type: 'replace_document';
+      opId: string;
+      document: DesignDocument;
     };
 
 export type CollabServerMessage =
@@ -270,4 +312,10 @@ export type CollabServerMessage =
       authorId: string;
       version: number;
       op: DesignOperation;
+    }
+  | {
+      type: 'document_replaced';
+      opId: string;
+      authorId: string;
+      document: DesignDocument;
     };

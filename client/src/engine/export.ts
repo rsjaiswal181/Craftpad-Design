@@ -1,5 +1,6 @@
 import type { DesignDocument, DesignNode } from '@craftpad/shared';
 import { getAbsoluteBounds } from './geometry.js';
+import { getPolygonVertices, getStarVertices } from './renderer.js';
 
 function escapeXml(text: string): string {
   return text
@@ -68,16 +69,49 @@ export function exportPageToSvg(doc: DesignDocument, pageId: string): string {
 
     const parts: string[] = [];
     if (node.type === 'text') {
+      const deco = node.textDecoration && node.textDecoration !== 'none' ? ` text-decoration="${node.textDecoration}"` : '';
+      const ls = node.letterSpacing ? ` letter-spacing="${node.letterSpacing}px"` : '';
       parts.push(
-        `<text x="${x}" y="${y + (node.fontSize ?? 16)}" fill="${escapeXml(fillAttr === 'none' ? '#0f172a' : fillAttr)}" font-family="${escapeXml(node.fontFamily ?? 'Inter, sans-serif')}" font-size="${node.fontSize ?? 16}" font-weight="${node.fontWeight ?? 400}">${escapeXml(node.characters ?? '')}</text>`,
+        `<text x="${x}" y="${y + (node.fontSize ?? 16)}" fill="${escapeXml(fillAttr === 'none' ? '#0f172a' : fillAttr)}" font-family="${escapeXml(node.fontFamily ?? 'Inter, sans-serif')}" font-size="${node.fontSize ?? 16}" font-weight="${node.fontWeight ?? 400}"${deco}${ls}>${escapeXml(node.characters ?? '')}</text>`,
       );
     } else if (node.type === 'ellipse') {
       parts.push(
         `<ellipse cx="${x + node.width / 2}" cy="${y + node.height / 2}" rx="${node.width / 2}" ry="${node.height / 2}" fill="${escapeXml(fillAttr)}" ${strokeAttr} opacity="${node.opacity}"/>`,
       );
-    } else if (node.type === 'line') {
+    } else if (node.type === 'line' || node.type === 'arrow') {
       parts.push(
         `<line x1="${x}" y1="${y}" x2="${x + node.width}" y2="${y + node.height}" ${strokeAttr || 'stroke="#94a3b8" stroke-width="2"'} opacity="${node.opacity}"/>`,
+      );
+      if (node.type === 'arrow') {
+        const angle = Math.atan2(node.height, node.width);
+        const headLen = 14;
+        const ex = x + node.width;
+        const ey = y + node.height;
+        const p1x = (ex - headLen * Math.cos(angle - Math.PI / 6)).toFixed(2);
+        const p1y = (ey - headLen * Math.sin(angle - Math.PI / 6)).toFixed(2);
+        const p2x = (ex - headLen * Math.cos(angle + Math.PI / 6)).toFixed(2);
+        const p2y = (ey - headLen * Math.sin(angle + Math.PI / 6)).toFixed(2);
+        parts.push(
+          `<polyline points="${p1x},${p1y} ${ex},${ey} ${p2x},${p2y}" fill="none" ${strokeAttr || 'stroke="#94a3b8" stroke-width="2"'} opacity="${node.opacity}"/>`,
+        );
+      }
+    } else if (node.type === 'polygon') {
+      const pts = getPolygonVertices(x, y, node.width, node.height, node.sides ?? 3)
+        .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+        .join(' ');
+      parts.push(
+        `<polygon points="${pts}" fill="${escapeXml(fillAttr)}" ${strokeAttr} opacity="${node.opacity}"/>`,
+      );
+    } else if (node.type === 'star') {
+      const pts = getStarVertices(x, y, node.width, node.height, node.sides ?? 5, node.innerRadiusRatio ?? 0.45)
+        .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+        .join(' ');
+      parts.push(
+        `<polygon points="${pts}" fill="${escapeXml(fillAttr)}" ${strokeAttr} opacity="${node.opacity}"/>`,
+      );
+    } else if (node.type === 'image' && node.imageUrl) {
+      parts.push(
+        `<image x="${x}" y="${y}" width="${node.width}" height="${node.height}" href="${escapeXml(node.imageUrl)}" preserveAspectRatio="xMidYMid slice" opacity="${node.opacity}"/>`,
       );
     } else if (node.type === 'path' && node.points && node.points.length > 0) {
       const d = node.points
@@ -164,6 +198,92 @@ export function exportNodeToCss(node: DesignNode): string {
   }
 
   return lines.join('\n');
+}
+
+export function buildPdfFromJpeg(
+  jpegBytes: Uint8Array,
+  widthPt: number,
+  heightPt: number,
+): Uint8Array {
+  const enc = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const offsets: number[] = [];
+  let cursor = 0;
+
+  const pushStr = (s: string) => {
+    const b = enc.encode(s);
+    chunks.push(b);
+    cursor += b.length;
+  };
+  const pushBytes = (b: Uint8Array) => {
+    chunks.push(b);
+    cursor += b.length;
+  };
+  const beginObj = (n: number) => {
+    offsets[n] = cursor;
+    pushStr(`${n} 0 obj\n`);
+  };
+
+  pushStr('%PDF-1.4\n');
+  beginObj(1);
+  pushStr('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+  beginObj(2);
+  pushStr('<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+
+  beginObj(3);
+  pushStr(
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${widthPt} ${heightPt}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`,
+  );
+
+  beginObj(4);
+  pushStr(
+    `<< /Type /XObject /Subtype /Image /Width ${widthPt} /Height ${heightPt} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`,
+  );
+  pushBytes(jpegBytes);
+  pushStr('\nendstream\nendobj\n');
+
+  const contentStream = `q\n${widthPt} 0 0 ${heightPt} 0 0 cm\n/Im0 Do\nQ\n`;
+  beginObj(5);
+  pushStr(`<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
+
+  const xrefPos = cursor;
+  pushStr('xref\n0 6\n0000000000 65535 f \n');
+  for (let i = 1; i <= 5; i++) {
+    pushStr(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  }
+  pushStr(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`);
+
+  const out = new Uint8Array(cursor);
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.length;
+  }
+  return out;
+}
+
+export function exportCanvasToPdfBytes(canvas: HTMLCanvasElement): Uint8Array {
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+  const base64 = dataUrl.split(',')[1] ?? '';
+  const binStr = atob(base64);
+  const jpegBytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) {
+    jpegBytes[i] = binStr.charCodeAt(i);
+  }
+  return buildPdfFromJpeg(jpegBytes, canvas.width, canvas.height);
+}
+
+export function downloadBytesFile(filename: string, bytes: Uint8Array, mime: string): void {
+  const copy = new Uint8Array(bytes.length);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export function downloadTextFile(filename: string, content: string, mime = 'text/plain'): void {

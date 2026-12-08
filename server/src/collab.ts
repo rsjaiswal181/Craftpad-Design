@@ -4,6 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import {
   createId,
   isSafeIdentifier,
+  validateDesignDocument,
   validateDesignOperation,
   type CollaboratorPresence,
   type CollabClientMessage,
@@ -208,6 +209,27 @@ export class CollaborationHub {
           authorId: activeClient.clientId,
           version: updated.version,
           op: validated.op,
+        };
+        this.broadcast(activeClient.projectId, broadcast);
+        return;
+      }
+
+      if (message.type === 'replace_document') {
+        if (!isSafeIdentifier(message.opId)) return;
+        const validated = validateDesignDocument(message.document);
+        if (!validated.ok) return;
+        const current = await this.store.getProject(activeClient.projectId);
+        if (!current) return;
+        const saved = await this.store.saveDocument({
+          ...validated.document,
+          id: current.id,
+          version: Math.max(current.version + 1, validated.document.version),
+        });
+        const broadcast: CollabServerMessage = {
+          type: 'document_replaced',
+          opId: message.opId,
+          authorId: activeClient.clientId,
+          document: saved,
         };
         this.broadcast(activeClient.projectId, broadcast);
       }
