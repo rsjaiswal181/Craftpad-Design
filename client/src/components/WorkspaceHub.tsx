@@ -207,18 +207,7 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
         </p>
       )}
 
-      <section
-        aria-label="craftPadDesign Studio Banner"
-        style={{
-          borderRadius: 14,
-          overflow: 'hidden',
-          border: '1px solid var(--border-subtle)',
-          marginBlockEnd: 28,
-          display: 'grid',
-          gridTemplateColumns: '1.2fr 1fr',
-          background: 'var(--bg-panel)',
-        }}
-      >
+      <section aria-label="craftPadDesign Studio Banner" className="hub-hero">
         <div style={{ padding: 24, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 10 }}>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>
             Design. Create. Collaborate.
@@ -228,11 +217,14 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
             real-time multiplayer design projects on web and desktop with craftPadDesign.
           </p>
         </div>
-        <div style={{ maxBlockSize: 170, overflow: 'hidden' }}>
+        <div className="hub-hero-media">
           <img
             src="/brand/banner.jpg"
-            alt="craftPadDesign banner"
-            style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover', display: 'block' }}
+            alt="craftPadDesign — Design. Create. Collaborate."
+            width={1024}
+            height={682}
+            className="login-banner-img"
+            style={{ borderRadius: 10 }}
           />
         </div>
       </section>

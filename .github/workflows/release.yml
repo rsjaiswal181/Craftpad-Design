@@ -144,11 +144,12 @@ jobs:
 
           ## Highlights
           - Browser & native Electron desktop studio with multi-tab workspace shell
-          - Infinite pan/zoom design canvas, frames & device presets, vector pen, shapes, text, gradients & shadows
-          - Auto-layout frames, reusable components & instances, smart alignment snap guides
-          - Interactive prototype wiring and live Prototype Preview player
-          - Real-time multiplayer collaboration over WebSockets with live cursors & canvas comments
-          - Export to `.craftpad`, `.svg`, `.png`, and CSS inspect tokens
+          - Infinite pan/zoom design canvas, frames & device presets, Bézier vector pen + node editing, Boolean ops (`Union`/`Subtract`/`Intersect`/`Exclude`), shapes, text, gradients & shadows
+          - Auto-layout frames (`Hug`/`Fill`/padding/alignment), reusable components with deep instance propagation, Rulers & persistent Guides, smart alignment snap guides
+          - Interactive prototype wiring (`On Click`/`On Hover`, `Overlay`, `Dissolve`/`Slide Left`) and live Prototype Preview player
+          - Real-time multiplayer collaboration over WebSockets with live cursors, comments, offline op queue replay & idempotent deduplication
+          - Export to `.craftpad`, `.svg`, `.png`, `.pdf`, and CSS inspect tokens
+          - Responsive dark-themed login & dashboard hero banner framing (`1024×682` `object-fit: contain`) without edge cropping
 
           ## Installation Instructions
           ### macOS

@@ -61,53 +61,30 @@ export function LoginScreen({ initialSession, onLogin }: LoginScreenProps) {
   };
 
   return (
-    <main
-      style={{
-        flex: 1,
-        display: 'grid',
-        placeItems: 'center',
-        padding: 24,
-        background: 'var(--bg-app)',
-        overflowY: 'auto',
-      }}
-    >
-      <section
-        aria-labelledby="login-heading"
-        style={{
-          inlineSize: '100%',
-          maxInlineSize: 920,
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 18,
-          overflow: 'hidden',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.35)',
-        }}
-      >
-        <div
-          style={{
-            position: 'relative',
-            minBlockSize: 320,
-            background: '#f8fafc',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <img
-            src="/brand/banner.jpg"
-            alt="craftPadDesign — Design. Create. Collaborate."
-            style={{
-              inlineSize: '100%',
-              blockSize: '100%',
-              objectFit: 'cover',
-              display: 'block',
-            }}
-          />
+    <main className="login-shell">
+      <section aria-labelledby="login-heading" className="login-card">
+        <div className="login-showcase">
+          <div className="login-banner-frame">
+            <img
+              src="/brand/banner.jpg"
+              alt="craftPadDesign — Design. Create. Collaborate."
+              width={1024}
+              height={682}
+              className="login-banner-img"
+            />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+              craftPadDesign · Design. Create. Collaborate.
+            </div>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              Infinite design canvas, vector Bézier editing, Boolean shapes, Auto Layout, reusable
+              components, interactive prototyping, and real-time team multiplayer.
+            </p>
+          </div>
         </div>
 
-        <div style={{ padding: 32, display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div className="login-form-pane">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <img
               src="/brand/logo-horizontal.png"

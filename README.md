@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
-  <a href="https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.3"><img src="https://img.shields.io/badge/Release-v1.0.3-indigo.svg" alt="Latest Release v1.0.3" /></a>
+  <a href="https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.4"><img src="https://img.shields.io/badge/Release-v1.0.4-indigo.svg" alt="Latest Release v1.0.4" /></a>
   <a href="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/ci.yml"><img src="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/ci.yml/badge.svg" alt="CI Workflow" /></a>
   <a href="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/security.yml"><img src="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/security.yml/badge.svg" alt="Security Scan" /></a>
 </p>
@@ -26,12 +26,12 @@
 
 ## Download craftPadDesign
 
-Official desktop installers for **craftPadDesign v1.0.3** are available directly on [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.3):
+Official desktop installers for **craftPadDesign v1.0.4** are available directly on [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.4):
 
 | Platform | Package | Download |
 | :--- | :--- | :--- |
-| **macOS** (Apple Silicon & Intel Universal) | `craftPadDesign-macOS.dmg` | **[Download for macOS](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.3/craftPadDesign-macOS.dmg)** |
-| **Windows 10 / 11** (64-bit NSIS Installer) | `craftPadDesign-Windows-Setup.exe` | **[Download for Windows](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.3/craftPadDesign-Windows-Setup.exe)** |
+| **macOS** (Apple Silicon & Intel Universal) | `craftPadDesign-macOS.dmg` | **[Download for macOS](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.4/craftPadDesign-macOS.dmg)** |
+| **Windows 10 / 11** (64-bit NSIS Installer) | `craftPadDesign-Windows-Setup.exe` | **[Download for Windows](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.4/craftPadDesign-Windows-Setup.exe)** |
 
 ---
 
@@ -163,7 +163,8 @@ Full table: [docs/keyboard-shortcuts/README.md](docs/keyboard-shortcuts/README.m
 
 - **`.craftpad` (JSON):** Full portable design document including pages, nodes, reusable components, comments, and prototype interactions.
 - **`.svg`:** Vector SVG export for the active page including linear gradients, strokes, rounded rects, ellipses, paths, lines, and escaped text.
-- **`.png`:** High-resolution PNG snapshot (`1600×1000`) rendered from the active page canvas.
+- **`.png`:** High-resolution PNG snapshot dynamically sized to page content bounding box.
+- **`.pdf`:** Portable multi-object `%PDF-1.4` page export (`Export Document Page -> PDF`).
 - **CSS Snippets:** Generated node CSS tokens copyable directly from the **Inspect** tab.
 
 ---

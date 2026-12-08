@@ -386,6 +386,99 @@
     transform: translateY(-1px);
   }
 
+  .login-shell {
+    flex: 1;
+    display: grid;
+    place-items: safe center;
+    padding: clamp(16px, 3vw, 32px);
+    background: var(--bg-app);
+    overflow-y: auto;
+  }
+
+  .login-card {
+    inline-size: 100%;
+    max-inline-size: 980px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+  }
+
+  .login-showcase {
+    background:
+      radial-gradient(circle at 25% 18%, rgba(99, 102, 241, 0.18), transparent 60%),
+      linear-gradient(165deg, var(--bg-elevated) 0%, var(--bg-app) 100%);
+    padding: clamp(20px, 3vw, 32px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 20px;
+    border-inline-end: 1px solid var(--border-subtle);
+  }
+
+  .login-banner-frame {
+    inline-size: 100%;
+    aspect-ratio: 1024 / 682;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-panel);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
+  }
+
+  .login-banner-img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: contain;
+    object-position: center;
+    display: block;
+  }
+
+  .login-form-pane {
+    padding: clamp(22px, 3vw, 32px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 20px;
+  }
+
+  .hub-hero {
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--border-subtle);
+    margin-block-end: 28px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(240px, 320px);
+    align-items: center;
+    gap: 16px;
+    background: var(--bg-panel);
+  }
+
+  .hub-hero-media {
+    inline-size: 100%;
+    aspect-ratio: 1024 / 682;
+    padding: 12px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  @media (max-width: 780px) {
+    .login-card,
+    .hub-hero {
+      grid-template-columns: 1fr;
+    }
+
+    .login-showcase {
+      border-inline-end: none;
+      border-block-end: 1px solid var(--border-subtle);
+    }
+  }
+
   .visually-hidden:where(:not(:focus-within, :active)) {
     position: absolute !important;
     clip-path: inset(50%) !important;

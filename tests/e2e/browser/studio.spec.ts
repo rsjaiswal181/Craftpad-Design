@@ -29,6 +29,27 @@ async function signInAndOpenBlankProject(page: import('@playwright/test').Page, 
   await page.goto(baseUrl);
   await expect(page.getByRole('heading', { name: 'Welcome to craftPadDesign' })).toBeVisible();
 
+  const bannerMetrics = await page.evaluate(() => {
+    const img = document.querySelector('img[src="/brand/banner.jpg"]') as HTMLImageElement | null;
+    if (!img) return null;
+    const rect = img.getBoundingClientRect();
+    const cs = getComputedStyle(img);
+    return {
+      complete: img.complete,
+      naturalWidth: img.naturalWidth,
+      naturalHeight: img.naturalHeight,
+      rectWidth: rect.width,
+      rectHeight: rect.height,
+      objectFit: cs.objectFit,
+    };
+  });
+  expect(bannerMetrics?.complete).toBe(true);
+  expect(bannerMetrics?.naturalWidth).toBe(1024);
+  expect(bannerMetrics?.naturalHeight).toBe(682);
+  expect(bannerMetrics?.objectFit).toBe('contain');
+  const renderedRatio = bannerMetrics!.rectWidth / Math.max(1, bannerMetrics!.rectHeight);
+  expect(Math.abs(renderedRatio - 1024 / 682)).toBeLessThan(0.03);
+
   await page.getByLabel('Display Name').fill('QA Designer');
   await page.getByRole('button', { name: /Enter Design Studio/i }).click();
 

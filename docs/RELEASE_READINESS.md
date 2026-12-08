@@ -22,6 +22,13 @@
   - `github/codeql-action/init@v4`, `autobuild@v4`, `analyze@v4`
 - Preserved `macos-latest` and `windows-latest` Electron E2E matrix jobs and Playwright artifact uploads.
 
-## 3. Go / No-Go Decision
+## 3. Login Banner Fix & `v1.0.4` macOS DMG Verification
+- **Login & Dashboard Banner Fix:** Replaced `object-fit: cover` inside a mismatched portrait grid cell (`LoginScreen.tsx`, `WorkspaceHub.tsx`, `tokens.css`) with `.login-card`, `.login-showcase`, `.login-banner-frame` (`aspect-ratio: 1024 / 682`, `object-fit: contain`) so `/brand/banner.jpg` renders uncropped (`ratioDiff < 0.001`) at desktop and resized Electron window widths.
+- **Local `v1.0.4` Universal DMG (`craftPadDesign-macOS.dmg`):** Built cleanly (`199,846,761` bytes, Electron `v35.7.5` `arm64 + x86_64`), `hdiutil verify` CRC32 `$0E372816` (`VALID`), installed into `/Applications/craftPadDesign.app`, verified `codesign --verify --deep --strict` (`spctl --assess` reports `rejected` due to ad-hoc unsigned build), launched cleanly (`127.0.0.1:53282` HTTP 200), and verified login screen + studio transition.
+- **Public Download Links (`v1.0.4`):**
+  - macOS DMG: `https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.4/craftPadDesign-macOS.dmg`
+  - Windows EXE: `https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.4/craftPadDesign-Windows-Setup.exe`
+
+## 4. Go / No-Go Decision
 - **Source & Unsigned Community Beta (`v1.1.0` candidate):** **GO** — All **32** automated checks (**12/12** unit, **10/10** integration, **10/10** Playwright Browser + Electron E2E), lint, typecheck, production build, and `npm audit` (`0` vulnerabilities) pass.
 - **Commercial / Consumer Signed Distribution:** **NO-GO until code-signing secrets (Apple Developer ID + notarization; Windows Authenticode) and interactive Windows VM GUI verification are completed.**
