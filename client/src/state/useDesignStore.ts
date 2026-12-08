@@ -161,6 +161,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
       }
 
       const next = applyOperation(current, op);
+      docRef.current = next;
       setDoc(next);
 
       const ws = wsRef.current;

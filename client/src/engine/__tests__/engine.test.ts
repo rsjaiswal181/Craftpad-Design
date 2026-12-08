@@ -99,4 +99,42 @@ describe('craftPadDesign canvas engine', () => {
     expect(css).toContain('width: 1440px;');
     expect(css).toContain('border-radius: 8px;');
   });
+
+  it('adds a new page and populates its starter frame cleanly', () => {
+    const doc = createEmptyDocument('doc_4', 'PagesTest');
+    let next = applyOperation(doc, {
+      type: 'add_page',
+      page: {
+        id: 'page_2',
+        name: 'Page 2',
+        rootIds: [],
+        backgroundColor: '#18181f',
+      },
+    });
+    next = applyOperation(next, {
+      type: 'add_node',
+      pageId: 'page_2',
+      node: {
+        id: 'frame_p2',
+        type: 'frame',
+        name: 'Page 2 Frame',
+        parentId: null,
+        x: 120,
+        y: 80,
+        width: 1440,
+        height: 900,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [{ type: 'solid', color: '#ffffff', opacity: 1, visible: true }],
+        strokes: [],
+        effects: [],
+        children: [],
+      },
+    });
+    const page2 = next.pages.find((p) => p.id === 'page_2');
+    expect(page2?.rootIds).toEqual(['frame_p2']);
+    expect(next.nodes['frame_p2']?.width).toBe(1440);
+  });
 });

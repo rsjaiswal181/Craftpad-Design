@@ -27,6 +27,7 @@ interface DesignCanvasProps {
   tool: ActiveTool;
   setTool: (t: ActiveTool) => void;
   mode: InspectorMode;
+  theme?: 'dark' | 'light';
   zoom: number;
   setZoom: (z: number | ((prev: number) => number)) => void;
   pan: { x: number; y: number };
@@ -66,6 +67,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
     tool,
     setTool,
     mode,
+    theme,
     zoom,
     setZoom,
     pan,
@@ -184,6 +186,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
         width: w,
         height: h,
         dpr,
+        theme,
         mode,
         snapGuides,
         marqueeBox,
@@ -203,6 +206,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
     pan,
     zoom,
     mode,
+    theme,
     snapGuides,
     marqueeBox,
     draftPathPoints,
@@ -627,6 +631,47 @@ export function DesignCanvas(props: DesignCanvasProps) {
 
   const editingNode = editingTextId ? doc.nodes[editingTextId] : null;
   const editingBounds = editingTextId ? getAbsoluteBounds(doc.nodes, editingTextId) : null;
+  const activePage = doc.pages.find((p) => p.id === doc.activePageId);
+  const isPageEmpty = Boolean(activePage && activePage.rootIds.length === 0);
+
+  const createQuickFrame = (name: string, width: number, height: number) => {
+    const id = createId('frame');
+    onSendOp({
+      type: 'add_node',
+      pageId: doc.activePageId,
+      node: {
+        id,
+        type: 'frame',
+        name,
+        parentId: null,
+        x: 120,
+        y: 80,
+        width,
+        height,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        clipsContent: true,
+        cornerRadius: 10,
+        fills: [{ type: 'solid', color: '#ffffff', opacity: 1, visible: true }],
+        strokes: [],
+        effects: [
+          {
+            type: 'drop-shadow',
+            color: 'rgba(15, 23, 42, 0.25)',
+            offsetX: 0,
+            offsetY: 16,
+            blur: 40,
+            visible: true,
+          },
+        ],
+        children: [],
+      },
+    });
+    onSelect([id]);
+    setTool('select');
+  };
 
   return (
     <main ref={containerRef} className="canvas-stage" aria-label="Design Canvas">
@@ -769,6 +814,61 @@ export function DesignCanvas(props: DesignCanvasProps) {
             <button type="button" className="icon-btn" onClick={() => setActiveComment(null)}>
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {isPageEmpty && tool === 'select' && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            display: 'grid',
+            placeItems: 'center',
+            pointerEvents: 'none',
+          }}
+        >
+          <div
+            style={{
+              pointerEvents: 'auto',
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-strong)',
+              borderRadius: 12,
+              padding: '18px 22px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 12,
+              boxShadow: '0 16px 40px rgba(0,0,0,0.35)',
+              maxInlineSize: 420,
+              textAlign: 'center',
+            }}
+          >
+            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+              {activePage?.name ?? 'Page'} is ready for your design
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              Add a starter artboard or select Frame (`F`), Rectangle (`R`), Ellipse (`O`), Pen (`P`), or Text (`T`) from the top toolbar.
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => createQuickFrame('Desktop 1440', 1440, 900)}
+              >
+                + Desktop 1440 Frame
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => createQuickFrame('iPhone 16', 393, 852)}
+              >
+                + Mobile Frame
+              </button>
+              <button type="button" className="secondary-btn" onClick={() => setTool('rect')}>
+                Draw Shape (R)
+              </button>
+            </div>
           </div>
         </div>
       )}

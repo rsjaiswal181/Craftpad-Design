@@ -21,6 +21,7 @@ export interface RenderOptions {
   width: number;
   height: number;
   dpr: number;
+  theme?: 'dark' | 'light';
   mode: 'design' | 'prototype' | 'inspect';
   snapGuides: SnapGuide[];
   marqueeBox: WorldBox | null;
@@ -236,18 +237,32 @@ function renderNode(
 }
 
 export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOptions): void {
-  const { doc, pageId, selectedIds, hoveredId, pan, zoom, width, height, dpr } = opts;
+  const { doc, pageId, selectedIds, hoveredId, pan, zoom, width, height, dpr, theme } = opts;
   const page = doc.pages.find((p) => p.id === pageId);
+  const bg =
+    theme === 'light' && (!page?.backgroundColor || page.backgroundColor === '#18181f' || page.backgroundColor === '#1e1e24')
+      ? '#eef2f6'
+      : (page?.backgroundColor ?? '#18181f');
 
   ctx.save();
   ctx.scale(dpr, dpr);
-  ctx.fillStyle = page?.backgroundColor ?? '#18181f';
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle pixel grid when zoomed in
-  if (zoom >= 2) {
+  // Subtle infinite canvas dot grid so empty pages and workspace bounds remain visible
+  if (zoom >= 0.3 && zoom < 2.5) {
+    const dotStep = Math.max(12, 24 * zoom);
+    const startX = ((pan.x % dotStep) + dotStep) % dotStep;
+    const startY = ((pan.y % dotStep) + dotStep) % dotStep;
+    ctx.fillStyle = theme === 'light' ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.09)';
+    for (let x = startX; x < width; x += dotStep) {
+      for (let y = startY; y < height; y += dotStep) {
+        ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
+      }
+    }
+  } else if (zoom >= 2.5) {
     const step = 16 * zoom;
-    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.strokeStyle = theme === 'light' ? 'rgba(15, 23, 42, 0.07)' : 'rgba(255,255,255,0.05)';
     ctx.lineWidth = 1;
     const startX = ((pan.x % step) + step) % step;
     const startY = ((pan.y % step) + step) % step;

@@ -245,6 +245,7 @@ export function App() {
           }}
           onAddPage={(name) => {
             const pageId = createId('page');
+            const frameId = createId('frame');
             store.sendOp({
               type: 'add_page',
               page: {
@@ -254,7 +255,45 @@ export function App() {
                 backgroundColor: '#18181f',
               },
             });
+            store.sendOp(
+              {
+                type: 'add_node',
+                pageId,
+                node: {
+                  id: frameId,
+                  type: 'frame',
+                  name: `${name} Frame`,
+                  parentId: null,
+                  x: 120,
+                  y: 80,
+                  width: 1440,
+                  height: 900,
+                  rotation: 0,
+                  opacity: 1,
+                  visible: true,
+                  locked: false,
+                  clipsContent: true,
+                  cornerRadius: 8,
+                  fills: [{ type: 'solid', color: '#ffffff', opacity: 1, visible: true }],
+                  strokes: [],
+                  effects: [
+                    {
+                      type: 'drop-shadow',
+                      color: 'rgba(15, 23, 42, 0.25)',
+                      offsetX: 0,
+                      offsetY: 16,
+                      blur: 40,
+                      visible: true,
+                    },
+                  ],
+                  children: [],
+                },
+              },
+              false,
+            );
             store.setDoc((prev) => (prev ? { ...prev, activePageId: pageId } : prev));
+            store.updateSelection([frameId]);
+            store.zoomToFit();
           }}
           onUpdateNode={store.updateNode}
           onInstantiateComponent={store.instantiateComponent}
@@ -268,6 +307,7 @@ export function App() {
           tool={store.tool}
           setTool={store.setTool}
           mode={store.mode}
+          theme={store.theme}
           zoom={store.zoom}
           setZoom={store.setZoom}
           pan={store.pan}
