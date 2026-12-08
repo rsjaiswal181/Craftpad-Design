@@ -1,0 +1,475 @@
+import type {
+  DesignComment,
+  DesignDocument,
+  DesignNode,
+  DesignOperation,
+  DesignPage,
+  NodeType,
+  Paint,
+  Stroke,
+} from './types.js';
+
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const RGB_COLOR_RE = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const VALID_NODE_TYPES = new Set<NodeType>([
+  'frame',
+  'rect',
+  'ellipse',
+  'line',
+  'text',
+  'path',
+  'group',
+  'component',
+  'instance',
+]);
+
+export const MAX_DOCUMENT_NODES = 5000;
+export const MAX_DOCUMENT_PAGES = 100;
+
+export function isSafeIdentifier(id: unknown): id is string {
+  return typeof id === 'string' && SAFE_ID_RE.test(id);
+}
+
+export function sanitizeColor(value: unknown, fallback = '#6366f1'): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (HEX_COLOR_RE.test(trimmed) || RGB_COLOR_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+export function stripUnsafeKeys<T>(input: T): T {
+  if (Array.isArray(input)) {
+    return input.map((item) => stripUnsafeKeys(item)) as unknown as T;
+  }
+  if (input && typeof input === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
+      out[k] = stripUnsafeKeys(v);
+    }
+    return out as T;
+  }
+  return input;
+}
+
+function finiteNumber(val: unknown, fallback: number): number {
+  return typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+}
+
+function sanitizePaint(raw: unknown): Paint | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Record<string, unknown>;
+  const opacity = Math.max(0, Math.min(1, finiteNumber(p.opacity, 1)));
+  const visible = p.visible !== false;
+  if (p.type === 'linear-gradient') {
+    return {
+      type: 'linear-gradient',
+      startColor: sanitizeColor(p.startColor, '#6366f1'),
+      endColor: sanitizeColor(p.endColor, '#06b6d4'),
+      angle: finiteNumber(p.angle, 135),
+      opacity,
+      visible,
+    };
+  }
+  return {
+    type: 'solid',
+    color: sanitizeColor(p.color, '#6366f1'),
+    opacity,
+    visible,
+  };
+}
+
+function sanitizeStroke(raw: unknown): Stroke | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Record<string, unknown>;
+  return {
+    color: sanitizeColor(s.color, '#94a3b8'),
+    width: Math.max(0, Math.min(64, finiteNumber(s.width, 1))),
+    opacity: Math.max(0, Math.min(1, finiteNumber(s.opacity, 1))),
+    visible: s.visible !== false,
+    ...(Array.isArray(s.dash)
+      ? { dash: s.dash.slice(0, 8).map((n) => Math.max(0, finiteNumber(n, 4))) }
+      : {}),
+  };
+}
+
+export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
+  if (!raw || typeof raw !== 'object') return {};
+  const src = stripUnsafeKeys(raw as Record<string, unknown>);
+  const patch: Partial<DesignNode> = {};
+
+  if (typeof src.name === 'string') patch.name = src.name.slice(0, 120);
+  if (typeof src.x === 'number' && Number.isFinite(src.x)) patch.x = src.x;
+  if (typeof src.y === 'number' && Number.isFinite(src.y)) patch.y = src.y;
+  if (typeof src.width === 'number' && Number.isFinite(src.width)) {
+    patch.width = Math.max(-50000, Math.min(50000, src.width));
+  }
+  if (typeof src.height === 'number' && Number.isFinite(src.height)) {
+    patch.height = Math.max(-50000, Math.min(50000, src.height));
+  }
+  if (typeof src.rotation === 'number' && Number.isFinite(src.rotation)) patch.rotation = src.rotation;
+  if (typeof src.opacity === 'number' && Number.isFinite(src.opacity)) {
+    patch.opacity = Math.max(0, Math.min(1, src.opacity));
+  }
+  if (typeof src.visible === 'boolean') patch.visible = src.visible;
+  if (typeof src.locked === 'boolean') patch.locked = src.locked;
+  if (typeof src.cornerRadius === 'number' && Number.isFinite(src.cornerRadius)) {
+    patch.cornerRadius = Math.max(0, Math.min(2000, src.cornerRadius));
+  }
+  if (typeof src.clipsContent === 'boolean') patch.clipsContent = src.clipsContent;
+  if (src.layoutMode === 'none' || src.layoutMode === 'horizontal' || src.layoutMode === 'vertical') {
+    patch.layoutMode = src.layoutMode;
+  }
+  if (typeof src.itemSpacing === 'number' && Number.isFinite(src.itemSpacing)) {
+    patch.itemSpacing = Math.max(0, Math.min(1000, src.itemSpacing));
+  }
+  if (typeof src.characters === 'string') patch.characters = src.characters.slice(0, 10000);
+  if (typeof src.fontSize === 'number' && Number.isFinite(src.fontSize)) {
+    patch.fontSize = Math.max(4, Math.min(400, src.fontSize));
+  }
+  if (typeof src.fontWeight === 'number' && Number.isFinite(src.fontWeight)) {
+    patch.fontWeight = Math.max(100, Math.min(900, src.fontWeight));
+  }
+  if (src.textAlign === 'left' || src.textAlign === 'center' || src.textAlign === 'right') {
+    patch.textAlign = src.textAlign;
+  }
+  if (Array.isArray(src.fills)) {
+    patch.fills = src.fills.slice(0, 8).map(sanitizePaint).filter((p): p is Paint => Boolean(p));
+  }
+  if (Array.isArray(src.strokes)) {
+    patch.strokes = src.strokes.slice(0, 8).map(sanitizeStroke).filter((s): s is Stroke => Boolean(s));
+  }
+  if (Array.isArray(src.effects)) {
+    patch.effects = src.effects
+      .slice(0, 4)
+      .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
+      .map((e) => ({
+        type: 'drop-shadow' as const,
+        color: sanitizeColor(e.color, 'rgba(15, 23, 42, 0.25)'),
+        offsetX: finiteNumber(e.offsetX, 0),
+        offsetY: finiteNumber(e.offsetY, 12),
+        blur: Math.max(0, Math.min(200, finiteNumber(e.blur, 24))),
+        visible: e.visible !== false,
+      }));
+  }
+  if (Array.isArray(src.interactions)) {
+    patch.interactions = src.interactions
+      .slice(0, 12)
+      .filter((i): i is Record<string, unknown> => Boolean(i && typeof i === 'object'))
+      .map((i, idx) => ({
+        id: isSafeIdentifier(i.id) ? i.id : `int_${idx}`,
+        trigger: i.trigger === 'on-hover' ? ('on-hover' as const) : ('on-click' as const),
+        action: i.action === 'back' ? ('back' as const) : ('navigate' as const),
+        targetFrameId: isSafeIdentifier(i.targetFrameId) ? i.targetFrameId : null,
+        transition:
+          i.transition === 'dissolve' || i.transition === 'slide-left'
+            ? i.transition
+            : ('instant' as const),
+      }));
+  }
+  return patch;
+}
+
+function validateNode(raw: unknown): DesignNode | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = stripUnsafeKeys(raw as Record<string, unknown>);
+  if (!isSafeIdentifier(r.id) || typeof r.type !== 'string' || !VALID_NODE_TYPES.has(r.type as NodeType)) {
+    return null;
+  }
+  const patch = sanitizeNodePatch(r);
+  return {
+    id: r.id,
+    type: r.type as NodeType,
+    name: patch.name ?? 'Layer',
+    parentId: isSafeIdentifier(r.parentId) ? r.parentId : null,
+    x: patch.x ?? 0,
+    y: patch.y ?? 0,
+    width: patch.width ?? 100,
+    height: patch.height ?? 100,
+    rotation: patch.rotation ?? 0,
+    opacity: patch.opacity ?? 1,
+    visible: patch.visible ?? true,
+    locked: patch.locked ?? false,
+    fills: patch.fills ?? [],
+    strokes: patch.strokes ?? [],
+    effects: patch.effects ?? [],
+    ...(patch.cornerRadius !== undefined ? { cornerRadius: patch.cornerRadius } : {}),
+    ...(patch.clipsContent !== undefined ? { clipsContent: patch.clipsContent } : {}),
+    ...(Array.isArray(r.children)
+      ? { children: r.children.filter((c): c is string => isSafeIdentifier(c)) }
+      : {}),
+    ...(patch.layoutMode ? { layoutMode: patch.layoutMode } : {}),
+    ...(patch.itemSpacing !== undefined ? { itemSpacing: patch.itemSpacing } : {}),
+    ...(patch.characters !== undefined ? { characters: patch.characters } : {}),
+    ...(patch.fontSize !== undefined ? { fontSize: patch.fontSize } : {}),
+    ...(patch.fontWeight !== undefined ? { fontWeight: patch.fontWeight } : {}),
+    ...(patch.textAlign ? { textAlign: patch.textAlign } : {}),
+    ...(Array.isArray(r.points)
+      ? {
+          points: r.points
+            .slice(0, 2000)
+            .filter((pt): pt is { x: number; y: number } => Boolean(pt && typeof pt === 'object'))
+            .map((pt) => ({ x: finiteNumber(pt.x, 0), y: finiteNumber(pt.y, 0) })),
+        }
+      : {}),
+    ...(typeof r.closed === 'boolean' ? { closed: r.closed } : {}),
+    ...(isSafeIdentifier(r.componentId) ? { componentId: r.componentId } : {}),
+    ...(patch.interactions ? { interactions: patch.interactions } : {}),
+  };
+}
+
+export function validateDesignDocument(
+  raw: unknown,
+): { ok: true; document: DesignDocument } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Document must be a JSON object' };
+  }
+  const src = stripUnsafeKeys(raw as Record<string, unknown>);
+  if (!Array.isArray(src.pages) || src.pages.length === 0 || src.pages.length > MAX_DOCUMENT_PAGES) {
+    return { ok: false, error: 'Document must contain between 1 and 100 pages' };
+  }
+  if (!src.nodes || typeof src.nodes !== 'object' || Array.isArray(src.nodes)) {
+    return { ok: false, error: 'Document nodes must be an object map' };
+  }
+  const rawNodes = Object.entries(src.nodes as Record<string, unknown>);
+  if (rawNodes.length > MAX_DOCUMENT_NODES) {
+    return { ok: false, error: `Document exceeds max node limit (${MAX_DOCUMENT_NODES})` };
+  }
+
+  const nodes: Record<string, DesignNode> = {};
+  for (const [key, val] of rawNodes) {
+    if (!isSafeIdentifier(key)) continue;
+    const node = validateNode(val);
+    if (!node || node.id !== key) {
+      return { ok: false, error: `Invalid node entry: ${key}` };
+    }
+    nodes[key] = node;
+  }
+
+  const pages: DesignPage[] = [];
+  for (const p of src.pages) {
+    if (!p || typeof p !== 'object') return { ok: false, error: 'Invalid page entry' };
+    const pr = p as Record<string, unknown>;
+    if (!isSafeIdentifier(pr.id)) return { ok: false, error: 'Invalid page id' };
+    pages.push({
+      id: pr.id,
+      name: typeof pr.name === 'string' ? pr.name.slice(0, 80) : 'Page',
+      rootIds: Array.isArray(pr.rootIds)
+        ? pr.rootIds.filter((id): id is string => isSafeIdentifier(id) && Boolean(nodes[id]))
+        : [],
+      backgroundColor: sanitizeColor(pr.backgroundColor, '#18181f'),
+    });
+  }
+
+  const comments: DesignComment[] = Array.isArray(src.comments)
+    ? src.comments
+        .slice(0, 500)
+        .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+        .filter((c) => isSafeIdentifier(c.id) && isSafeIdentifier(c.pageId))
+        .map((c) => ({
+          id: c.id as string,
+          pageId: c.pageId as string,
+          x: finiteNumber(c.x, 0),
+          y: finiteNumber(c.y, 0),
+          author: typeof c.author === 'string' ? c.author.slice(0, 40) : 'Designer',
+          color: sanitizeColor(c.color, '#f59e0b'),
+          text: typeof c.text === 'string' ? c.text.slice(0, 1000) : '',
+          createdAt: typeof c.createdAt === 'string' ? c.createdAt : new Date().toISOString(),
+          resolved: Boolean(c.resolved),
+        }))
+    : [];
+
+  const docId = isSafeIdentifier(src.id) ? src.id : 'proj_imported';
+  const activePageId =
+    isSafeIdentifier(src.activePageId) && pages.some((p) => p.id === src.activePageId)
+      ? src.activePageId
+      : pages[0].id;
+
+  return {
+    ok: true,
+    document: {
+      id: docId,
+      name: typeof src.name === 'string' && src.name.trim() ? src.name.trim().slice(0, 120) : 'Untitled Design',
+      version: Math.max(1, Math.floor(finiteNumber(src.version, 1))),
+      updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : new Date().toISOString(),
+      activePageId,
+      pages,
+      nodes,
+      components:
+        src.components && typeof src.components === 'object' && !Array.isArray(src.components)
+          ? (src.components as DesignDocument['components'])
+          : {},
+      comments,
+    },
+  };
+}
+
+export function validateDesignOperation(
+  raw: unknown,
+): { ok: true; op: DesignOperation } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Operation must be an object' };
+  }
+  const src = stripUnsafeKeys(raw as Record<string, unknown>);
+  switch (src.type) {
+    case 'add_node': {
+      if (!isSafeIdentifier(src.pageId)) return { ok: false, error: 'Invalid pageId' };
+      const node = validateNode(src.node);
+      if (!node) return { ok: false, error: 'Invalid node' };
+      return { ok: true, op: { type: 'add_node', pageId: src.pageId, node } };
+    }
+    case 'add_subtree': {
+      if (!isSafeIdentifier(src.pageId) || !isSafeIdentifier(src.rootId) || !Array.isArray(src.nodes)) {
+        return { ok: false, error: 'Invalid add_subtree payload' };
+      }
+      const nodes = src.nodes.slice(0, 200).map(validateNode);
+      if (nodes.some((n) => !n)) return { ok: false, error: 'Invalid node in subtree' };
+      return {
+        ok: true,
+        op: {
+          type: 'add_subtree',
+          pageId: src.pageId,
+          rootId: src.rootId,
+          parentId: isSafeIdentifier(src.parentId) ? src.parentId : null,
+          nodes: nodes as DesignNode[],
+        },
+      };
+    }
+    case 'update_node': {
+      if (!isSafeIdentifier(src.nodeId)) return { ok: false, error: 'Invalid nodeId' };
+      return {
+        ok: true,
+        op: { type: 'update_node', nodeId: src.nodeId, patch: sanitizeNodePatch(src.patch) },
+      };
+    }
+    case 'batch_update_nodes': {
+      if (!Array.isArray(src.updates)) return { ok: false, error: 'Invalid updates array' };
+      const updates = src.updates
+        .slice(0, 500)
+        .filter((u): u is Record<string, unknown> => Boolean(u && typeof u === 'object'))
+        .filter((u) => isSafeIdentifier(u.nodeId))
+        .map((u) => ({ nodeId: u.nodeId as string, patch: sanitizeNodePatch(u.patch) }));
+      return { ok: true, op: { type: 'batch_update_nodes', updates } };
+    }
+    case 'delete_nodes': {
+      if (!isSafeIdentifier(src.pageId) || !Array.isArray(src.nodeIds)) {
+        return { ok: false, error: 'Invalid delete_nodes payload' };
+      }
+      return {
+        ok: true,
+        op: {
+          type: 'delete_nodes',
+          pageId: src.pageId,
+          nodeIds: src.nodeIds.filter((id): id is string => isSafeIdentifier(id)).slice(0, 500),
+        },
+      };
+    }
+    case 'reparent_node': {
+      if (!isSafeIdentifier(src.pageId) || !isSafeIdentifier(src.nodeId)) {
+        return { ok: false, error: 'Invalid reparent_node payload' };
+      }
+      return {
+        ok: true,
+        op: {
+          type: 'reparent_node',
+          pageId: src.pageId,
+          nodeId: src.nodeId,
+          newParentId: isSafeIdentifier(src.newParentId) ? src.newParentId : null,
+          ...(typeof src.newX === 'number' && Number.isFinite(src.newX) ? { newX: src.newX } : {}),
+          ...(typeof src.newY === 'number' && Number.isFinite(src.newY) ? { newY: src.newY } : {}),
+        },
+      };
+    }
+    case 'add_page': {
+      if (!src.page || typeof src.page !== 'object') return { ok: false, error: 'Invalid page' };
+      const p = src.page as Record<string, unknown>;
+      if (!isSafeIdentifier(p.id)) return { ok: false, error: 'Invalid page id' };
+      return {
+        ok: true,
+        op: {
+          type: 'add_page',
+          page: {
+            id: p.id,
+            name: typeof p.name === 'string' ? p.name.slice(0, 80) : 'Page',
+            rootIds: [],
+            backgroundColor: sanitizeColor(p.backgroundColor, '#18181f'),
+          },
+        },
+      };
+    }
+    case 'rename_page': {
+      if (!isSafeIdentifier(src.pageId) || typeof src.name !== 'string') {
+        return { ok: false, error: 'Invalid rename_page' };
+      }
+      return { ok: true, op: { type: 'rename_page', pageId: src.pageId, name: src.name.slice(0, 80) } };
+    }
+    case 'create_component': {
+      if (
+        !isSafeIdentifier(src.pageId) ||
+        !isSafeIdentifier(src.nodeId) ||
+        !src.component ||
+        typeof src.component !== 'object'
+      ) {
+        return { ok: false, error: 'Invalid create_component' };
+      }
+      const c = src.component as Record<string, unknown>;
+      if (!isSafeIdentifier(c.id) || !isSafeIdentifier(c.masterNodeId)) {
+        return { ok: false, error: 'Invalid component identifiers' };
+      }
+      return {
+        ok: true,
+        op: {
+          type: 'create_component',
+          pageId: src.pageId,
+          nodeId: src.nodeId,
+          component: {
+            id: c.id,
+            name: typeof c.name === 'string' ? c.name.slice(0, 80) : 'Component',
+            masterNodeId: c.masterNodeId,
+            pageId: src.pageId,
+          },
+        },
+      };
+    }
+    case 'add_comment': {
+      if (!src.comment || typeof src.comment !== 'object') return { ok: false, error: 'Invalid comment' };
+      const c = src.comment as Record<string, unknown>;
+      if (!isSafeIdentifier(c.id) || !isSafeIdentifier(c.pageId) || typeof c.text !== 'string') {
+        return { ok: false, error: 'Invalid comment fields' };
+      }
+      return {
+        ok: true,
+        op: {
+          type: 'add_comment',
+          comment: {
+            id: c.id,
+            pageId: c.pageId,
+            x: finiteNumber(c.x, 0),
+            y: finiteNumber(c.y, 0),
+            author: typeof c.author === 'string' ? c.author.slice(0, 40) : 'Designer',
+            color: sanitizeColor(c.color, '#f59e0b'),
+            text: c.text.slice(0, 1000),
+            createdAt: new Date().toISOString(),
+            resolved: false,
+          },
+        },
+      };
+    }
+    case 'toggle_comment_resolved':
+    case 'delete_comment': {
+      if (!isSafeIdentifier(src.commentId)) return { ok: false, error: 'Invalid commentId' };
+      return { ok: true, op: { type: src.type, commentId: src.commentId } };
+    }
+    case 'rename_document': {
+      if (typeof src.name !== 'string') return { ok: false, error: 'Invalid document name' };
+      return { ok: true, op: { type: 'rename_document', name: src.name.slice(0, 120) } };
+    }
+    default:
+      return { ok: false, error: 'Unsupported operation type' };
+  }
+}

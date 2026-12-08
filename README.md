@@ -12,10 +12,10 @@ craftPadDesign is a collaborative UI/UX design platform and cross-platform deskt
 
 ## Download craftPadDesign
 
-Official installers for **craftPadDesign v1.0.1** are published on the [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.1) page:
+Official installers for **craftPadDesign v1.0.2** are published on the [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.2) page:
 
-- **Download for macOS (Apple Silicon & Intel Universal):** [craftPadDesign-macOS.dmg](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.1/craftPadDesign-macOS.dmg)
-- **Download for Windows (64-bit Installer):** [craftPadDesign-Windows-Setup.exe](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.1/craftPadDesign-Windows-Setup.exe)
+- **Download for macOS (Apple Silicon & Intel Universal):** [craftPadDesign-macOS.dmg](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.2/craftPadDesign-macOS.dmg)
+- **Download for Windows (64-bit Installer):** [craftPadDesign-Windows-Setup.exe](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.2/craftPadDesign-Windows-Setup.exe)
 
 ### Installation Notes
 - **macOS (`craftPadDesign-macOS.dmg`):** Open the DMG and drag **craftPadDesign** into **Applications**. Because this release is unsigned (not notarized with an Apple Developer ID), right-click **craftPadDesign.app → Open** on first launch.
@@ -29,6 +29,12 @@ Official installers for **craftPadDesign v1.0.1** are published on the [GitHub R
 - **`server/` (`@craftpad/server`)**: Express 5 REST API + WebSocket (`ws`) collaboration hub with atomic file-backed project persistence, live cursor presence, and `.craftpad` import/export.
 - **`client/` (`@craftpad/client`)**: React + TypeScript + HTML5 Canvas studio with branded Sign-In screen, Workspace Dashboard, infinite pan/zoom canvas, smart alignment snap guides, auto-layout frames, reusable components, interactive Prototype Player, CSS inspect panel, SVG/PNG/`.craftpad` export, and light/dark theme tokens.
 - **`desktop/` (`@craftpad/desktop`)**: Electron desktop shell with multi-tab `WebContentsView` navigation, strict `contextIsolation` + `sandbox` preloads, native menus, `.craftpad` file associations, `craftpad://` protocol, and embedded local collaboration server.
+
+---
+
+## Documentation
+
+- **[Step-by-Step User Guide (macOS, Windows, Linux & Browser)](USER_GUIDE.md)** — installation, first launch, canvas tools, components, prototyping, real-time collaboration, exports, and shortcuts.
 
 ---
 

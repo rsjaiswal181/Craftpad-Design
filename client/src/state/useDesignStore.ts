@@ -9,6 +9,7 @@ import {
   type DesignNode,
   type DesignOperation,
 } from '@craftpad/shared';
+import { apiFetch } from '../api.js';
 import { computeAutoLayoutPatches } from '../engine/geometry.js';
 
 export type ActiveTool =
@@ -36,7 +37,7 @@ function randomUserProfile(): { name: string; color: string } {
   return { name, color };
 }
 
-export function useDesignStore(projectId: string | null) {
+export function useDesignStore(projectId: string | null, authenticated = true) {
   const [doc, setDoc] = useState<DesignDocument | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [tool, setTool] = useState<ActiveTool>('select');
@@ -75,9 +76,9 @@ export function useDesignStore(projectId: string | null) {
     });
   }, []);
 
-  // Connect WebSocket when projectId is set
+  // Connect WebSocket when projectId is set and session is authenticated
   useEffect(() => {
-    if (!projectId) {
+    if (!projectId || !authenticated) {
       setDoc(null);
       setPeers([]);
       setSelectedIds([]);
@@ -131,7 +132,7 @@ export function useDesignStore(projectId: string | null) {
     });
 
     // Fallback HTTP fetch in case WS takes a moment
-    fetch(`/api/projects/${projectId}`)
+    apiFetch(`/api/projects/${projectId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { project?: DesignDocument } | null) => {
         if (!disposed && data?.project && !docRef.current) {
@@ -145,7 +146,7 @@ export function useDesignStore(projectId: string | null) {
       ws.close();
       wsRef.current = null;
     };
-  }, [projectId, userProfile.color, userProfile.name, syncHistoryFlags]);
+  }, [projectId, authenticated, userProfile.color, userProfile.name, syncHistoryFlags]);
 
   const sendOp = useCallback(
     (op: DesignOperation, recordHistory = true) => {
@@ -174,7 +175,7 @@ export function useDesignStore(projectId: string | null) {
         };
         ws.send(JSON.stringify(payload));
       } else {
-        fetch(`/api/projects/${current.id}`, {
+        apiFetch(`/api/projects/${current.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(next),
@@ -215,7 +216,7 @@ export function useDesignStore(projectId: string | null) {
     redoStackRef.current.push(structuredClone(current));
     setDoc(prev);
     syncHistoryFlags();
-    fetch(`/api/projects/${current.id}`, {
+    apiFetch(`/api/projects/${current.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(prev),
@@ -229,7 +230,7 @@ export function useDesignStore(projectId: string | null) {
     undoStackRef.current.push(structuredClone(current));
     setDoc(next);
     syncHistoryFlags();
-    fetch(`/api/projects/${current.id}`, {
+    apiFetch(`/api/projects/${current.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(next),

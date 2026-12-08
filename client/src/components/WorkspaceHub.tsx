@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FolderOpen, LogOut, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
-import type { DesignDocument, ProjectSummary } from '@craftpad/shared';
+import { validateDesignDocument, type DesignDocument, type ProjectSummary } from '@craftpad/shared';
+import { apiFetch } from '../api.js';
 import type { UserSession } from './LoginScreen.js';
 
 interface TemplateInfo {
@@ -31,15 +32,16 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const [newName, setNewName] = useState('');
   const [loading, setLoading] = useState(true);
+  const [importError, setImportError] = useState('');
 
   const loadWorkspace = async () => {
     setLoading(true);
     try {
-      const [pRes, tRes] = await Promise.all([fetch('/api/projects'), fetch('/api/templates')]);
-      const pJson = (await pRes.json()) as { projects: ProjectSummary[] };
-      const tJson = (await tRes.json()) as { templates: TemplateInfo[] };
-      setProjects(pJson.projects);
-      setTemplates(tJson.templates);
+      const [pRes, tRes] = await Promise.all([apiFetch('/api/projects'), apiFetch('/api/templates')]);
+      const pJson = (await pRes.json()) as { projects?: ProjectSummary[] };
+      const tJson = (await tRes.json()) as { templates?: TemplateInfo[] };
+      setProjects(pJson.projects ?? []);
+      setTemplates(tJson.templates ?? []);
     } finally {
       setLoading(false);
     }
@@ -50,7 +52,8 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
   }, []);
 
   const createFromTemplate = async (templateId: string) => {
-    const res = await fetch('/api/projects', {
+    setImportError('');
+    const res = await apiFetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -58,29 +61,45 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
         templateId,
       }),
     });
+    if (!res.ok) return;
     const { project } = (await res.json()) as { project: DesignDocument };
     onOpenProject(project.id);
   };
 
-  const handleImportJson = async (doc: DesignDocument) => {
-    const res = await fetch('/api/projects', {
+  const handleImportJson = async (rawDoc: unknown) => {
+    setImportError('');
+    const check = validateDesignDocument(rawDoc);
+    if (!check.ok) {
+      setImportError(`Invalid .craftpad file: ${check.error}`);
+      return;
+    }
+    const res = await apiFetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ document: doc }),
+      body: JSON.stringify({ document: check.document }),
     });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      setImportError(body.error || 'Failed to import project');
+      return;
+    }
     const { project } = (await res.json()) as { project: DesignDocument };
     onOpenProject(project.id);
   };
 
   const handleNativeOpen = async () => {
-    const doc = await window.craftPadShell?.openCraftpadFile?.();
-    if (doc) {
-      await handleImportJson(doc);
+    try {
+      const doc = await window.craftPadShell?.openCraftpadFile?.();
+      if (doc) {
+        await handleImportJson(doc);
+      }
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Unable to open file');
     }
   };
 
   const handleDelete = async (id: string) => {
-    await fetch(`/api/projects/${id}`, { method: 'DELETE' });
+    await apiFetch(`/api/projects/${id}`, { method: 'DELETE' });
     await loadWorkspace();
   };
 
@@ -158,9 +177,17 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
               onChange={async (e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
-                const text = await file.text();
-                const parsed = JSON.parse(text) as DesignDocument;
-                await handleImportJson(parsed);
+                if (file.size > 5 * 1024 * 1024) {
+                  setImportError('File exceeds 5 MB limit.');
+                  return;
+                }
+                try {
+                  const text = await file.text();
+                  const parsed = JSON.parse(text) as unknown;
+                  await handleImportJson(parsed);
+                } catch {
+                  setImportError('Selected file is not valid JSON.');
+                }
               }}
             />
           </label>
@@ -173,6 +200,12 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
           </button>
         </div>
       </header>
+
+      {importError && (
+        <p role="alert" style={{ color: 'var(--danger)', fontSize: 13, margin: '0 0 14px' }}>
+          {importError}
+        </p>
+      )}
 
       <section
         aria-label="craftPadDesign Studio Banner"

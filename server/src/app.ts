@@ -2,8 +2,20 @@ import { createServer, type Server } from 'node:http';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import cors from 'cors';
-import express, { type Express } from 'express';
-import { createStarterTemplates, type DesignDocument } from '@craftpad/shared';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import {
+  createStarterTemplates,
+  isSafeIdentifier,
+  validateDesignDocument,
+  type DesignDocument,
+} from '@craftpad/shared';
+import {
+  extractAuthToken,
+  isAllowedOrigin,
+  SESSION_COOKIE_NAME,
+  SessionManager,
+  type AuthenticatedUser,
+} from './auth.js';
 import { CollaborationHub } from './collab.js';
 import { ProjectStore } from './store.js';
 
@@ -12,6 +24,8 @@ export interface CraftPadServerOptions {
   host?: string;
   dataDir: string;
   clientDistDir?: string;
+  sessionSecret?: string;
+  allowedOrigins?: string[];
 }
 
 export interface CraftPadServerInstance {
@@ -19,8 +33,13 @@ export interface CraftPadServerInstance {
   server: Server;
   store: ProjectStore;
   hub: CollaborationHub;
+  sessions: SessionManager;
   port: number;
   close: () => Promise<void>;
+}
+
+interface AuthenticatedRequest extends Request {
+  user?: AuthenticatedUser;
 }
 
 export async function startCraftPadServer(
@@ -29,9 +48,82 @@ export async function startCraftPadServer(
   const store = new ProjectStore(options.dataDir);
   await store.init();
 
+  const sessions = new SessionManager(options.sessionSecret ?? process.env.CRAFTPAD_SESSION_SECRET);
+  const extraOrigins = [
+    ...(options.allowedOrigins ?? []),
+    ...(process.env.CRAFTPAD_ALLOWED_ORIGINS
+      ? process.env.CRAFTPAD_ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+      : []),
+  ];
+
+  let actualPort = options.port ?? 4310;
   const app = express();
-  app.use(cors());
-  app.use(express.json({ limit: '15mb' }));
+  app.disable('x-powered-by');
+
+  // Security response headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+    );
+    next();
+  });
+
+  // Strict origin allowlist CORS
+  app.use(
+    cors({
+      credentials: true,
+      origin: (origin, callback) => {
+        if (isAllowedOrigin(origin, actualPort, extraOrigins)) {
+          callback(null, true);
+        } else {
+          callback(new Error('Origin not allowed by CORS'));
+        }
+      },
+    }),
+  );
+
+  app.use(express.json({ limit: '5mb' }));
+
+  // Lightweight per-IP rate limiter on API routes
+  const rateCounters = new Map<string, { resetAt: number; count: number }>();
+  app.use('/api', (req, res, next) => {
+    const ip = req.ip || 'local';
+    const now = Date.now();
+    let bucket = rateCounters.get(ip);
+    if (!bucket || now >= bucket.resetAt) {
+      bucket = { resetAt: now + 60_000, count: 0 };
+      rateCounters.set(ip, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > 600) {
+      res.status(429).json({ error: 'Too many requests' });
+      return;
+    }
+    next();
+  });
+
+  const requireAuth = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const { token, viaCookie } = extractAuthToken(req);
+    const user = sessions.verifyToken(token);
+    if (!user || !token) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    if (viaCookie && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      const csrf = req.headers['x-csrf-token'];
+      if (typeof csrf !== 'string' || !sessions.verifyCsrf(token, csrf)) {
+        res.status(403).json({ error: 'Invalid or missing CSRF token' });
+        return;
+      }
+    }
+    req.user = user;
+    next();
+  };
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -39,6 +131,42 @@ export async function startCraftPadServer(
       name: 'craftPadDesign',
       tagline: 'Design. Create. Collaborate.',
     });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const body = (req.body ?? {}) as { name?: unknown; email?: unknown; color?: unknown };
+    if (typeof body.name !== 'string' || !body.name.trim()) {
+      res.status(400).json({ error: 'Display name is required' });
+      return;
+    }
+    const { token, csrfToken, user } = sessions.issueToken({
+      name: body.name,
+      email: typeof body.email === 'string' ? body.email : undefined,
+      color: typeof body.color === 'string' ? body.color : undefined,
+    });
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400`,
+    );
+    res.json({ user, csrfToken, token });
+  });
+
+  app.get('/api/auth/me', (req, res) => {
+    const { token } = extractAuthToken(req);
+    const user = sessions.verifyToken(token);
+    if (!user || !token) {
+      res.status(401).json({ error: 'Not authenticated' });
+      return;
+    }
+    res.json({ user, csrfToken: sessions.deriveCsrfToken(token) });
+  });
+
+  app.post('/api/auth/logout', (_req, res) => {
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,
+    );
+    res.json({ ok: true });
   });
 
   app.get('/api/templates', (_req, res) => {
@@ -50,23 +178,35 @@ export async function startCraftPadServer(
     res.json({ templates });
   });
 
-  app.get('/api/projects', async (_req, res) => {
+  app.get('/api/projects', requireAuth, async (_req, res) => {
     const projects = await store.listProjects();
     res.json({ projects });
   });
 
-  app.post('/api/projects', async (req, res) => {
-    const body = req.body as {
+  app.post('/api/projects', requireAuth, async (req, res) => {
+    const body = (req.body ?? {}) as {
       name?: string;
       templateId?: string;
       document?: DesignDocument;
     };
-    const project = await store.createProject(body ?? {});
+    if (body.document !== undefined) {
+      const check = validateDesignDocument(body.document);
+      if (!check.ok) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+    }
+    const project = await store.createProject(body);
     res.status(201).json({ project });
   });
 
-  app.get('/api/projects/:id', async (req, res) => {
-    const project = await store.getProject(req.params.id);
+  app.get('/api/projects/:id', requireAuth, async (req, res) => {
+    const id = String(req.params.id ?? '');
+    if (!isSafeIdentifier(id)) {
+      res.status(400).json({ error: 'Invalid project id' });
+      return;
+    }
+    const project = await store.getProject(id);
     if (!project) {
       res.status(404).json({ error: 'Project not found' });
       return;
@@ -74,24 +214,37 @@ export async function startCraftPadServer(
     res.json({ project });
   });
 
-  app.put('/api/projects/:id', async (req, res) => {
-    const existing = await store.getProject(req.params.id);
+  app.put('/api/projects/:id', requireAuth, async (req, res) => {
+    const id = String(req.params.id ?? '');
+    if (!isSafeIdentifier(id)) {
+      res.status(400).json({ error: 'Invalid project id' });
+      return;
+    }
+    const existing = await store.getProject(id);
     if (!existing) {
       res.status(404).json({ error: 'Project not found' });
       return;
     }
-    const body = req.body as Partial<DesignDocument>;
+    const check = validateDesignDocument({ ...existing, ...(req.body as object), id: existing.id });
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
     const updated = await store.saveDocument({
-      ...existing,
-      ...body,
+      ...check.document,
       id: existing.id,
-      version: Math.max(existing.version + 1, body.version ?? existing.version + 1),
+      version: Math.max(existing.version + 1, check.document.version),
     });
     res.json({ project: updated });
   });
 
-  app.delete('/api/projects/:id', async (req, res) => {
-    const deleted = await store.deleteProject(req.params.id);
+  app.delete('/api/projects/:id', requireAuth, async (req, res) => {
+    const id = String(req.params.id ?? '');
+    if (!isSafeIdentifier(id)) {
+      res.status(400).json({ error: 'Invalid project id' });
+      return;
+    }
+    const deleted = await store.deleteProject(id);
     if (!deleted) {
       res.status(404).json({ error: 'Project not found' });
       return;
@@ -99,13 +252,18 @@ export async function startCraftPadServer(
     res.json({ ok: true });
   });
 
-  app.get('/api/projects/:id/export', async (req, res) => {
-    const project = await store.getProject(req.params.id);
+  app.get('/api/projects/:id/export', requireAuth, async (req, res) => {
+    const id = String(req.params.id ?? '');
+    if (!isSafeIdentifier(id)) {
+      res.status(400).json({ error: 'Invalid project id' });
+      return;
+    }
+    const project = await store.getProject(id);
     if (!project) {
       res.status(404).json({ error: 'Project not found' });
       return;
     }
-    const safeName = project.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
+    const safeName = project.name.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 64).toLowerCase() || 'design';
     res.setHeader('Content-Disposition', `attachment; filename="${safeName}.craftpad"`);
     res.setHeader('Content-Type', 'application/json');
     res.send(JSON.stringify(project, null, 2));
@@ -118,8 +276,17 @@ export async function startCraftPadServer(
     });
   }
 
+  // Reject malformed JSON or disallowed CORS cleanly without stack traces
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    if (err.message === 'Origin not allowed by CORS') {
+      res.status(403).json({ error: 'Origin not allowed' });
+      return;
+    }
+    res.status(400).json({ error: 'Invalid request' });
+  });
+
   const server = createServer(app);
-  const hub = new CollaborationHub(store);
+  const hub = new CollaborationHub(store, sessions, () => actualPort, extraOrigins);
   server.on('upgrade', (request, socket, head) => {
     hub.handleUpgrade(request, socket, head);
   });
@@ -133,13 +300,14 @@ export async function startCraftPadServer(
   });
 
   const addr = server.address();
-  const actualPort = typeof addr === 'object' && addr ? addr.port : requestedPort;
+  actualPort = typeof addr === 'object' && addr ? addr.port : requestedPort;
 
   return {
     app,
     server,
     store,
     hub,
+    sessions,
     port: actualPort,
     close: async () => {
       await hub.close();

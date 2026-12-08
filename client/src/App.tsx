@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createId, type DesignDocument } from '@craftpad/shared';
+import { apiFetch, clearCsrfToken, setCsrfToken } from './api.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { DesignCanvas } from './components/DesignCanvas.js';
 import { LeftSidebar } from './components/LeftSidebar.js';
@@ -13,15 +14,8 @@ import { renderDesignCanvas } from './engine/renderer.js';
 import { useDesignStore } from './state/useDesignStore.js';
 
 export function App() {
-  const [userSession, setUserSession] = useState<UserSession | null>(() => {
-    const signedIn = localStorage.getItem('craftpad_signed_in');
-    if (signedIn !== 'true') return null;
-    return {
-      name: localStorage.getItem('craftpad_user_name') || 'Designer',
-      email: localStorage.getItem('craftpad_user_email') || 'designer@craftpad.design',
-      color: localStorage.getItem('craftpad_user_color') || '#6366f1',
-    };
-  });
+  const [userSession, setUserSession] = useState<UserSession | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('project');
@@ -31,7 +25,28 @@ export function App() {
   const [collabOpen, setCollabOpen] = useState(false);
   const collabDialogRef = useRef<HTMLDialogElement>(null);
 
-  const store = useDesignStore(projectId);
+  const store = useDesignStore(projectId, Boolean(userSession));
+
+  useEffect(() => {
+    let active = true;
+    apiFetch('/api/auth/me')
+      .then(async (res) => {
+        if (!active) return;
+        if (res.ok) {
+          const data = (await res.json()) as { user: UserSession; csrfToken: string };
+          setCsrfToken(data.csrfToken);
+          store.updateUserProfile({ name: data.user.name, color: data.user.color });
+          setUserSession(data.user);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setAuthChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const openProject = (id: string) => {
     setProjectId(id);
@@ -124,15 +139,19 @@ export function App() {
     link.click();
   };
 
+  if (!authChecked) {
+    return (
+      <main style={{ flex: 1, display: 'grid', placeItems: 'center' }}>
+        <p style={{ color: 'var(--text-secondary)' }}>Loading craftPadDesign…</p>
+      </main>
+    );
+  }
+
   if (!userSession) {
     return (
       <LoginScreen
         initialSession={null}
         onLogin={(session) => {
-          localStorage.setItem('craftpad_signed_in', 'true');
-          localStorage.setItem('craftpad_user_name', session.name);
-          localStorage.setItem('craftpad_user_email', session.email);
-          localStorage.setItem('craftpad_user_color', session.color);
           store.updateUserProfile({ name: session.name, color: session.color });
           setUserSession(session);
         }}
@@ -144,8 +163,9 @@ export function App() {
     return (
       <WorkspaceHub
         user={userSession}
-        onSwitchAccount={() => {
-          localStorage.removeItem('craftpad_signed_in');
+        onSwitchAccount={async () => {
+          await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+          clearCsrfToken();
           setUserSession(null);
         }}
         onOpenProject={openProject}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, RotateCcw, X } from 'lucide-react';
-import type { DesignDocument, DesignNode } from '@craftpad/shared';
+import { sanitizeColor, type DesignDocument, type DesignNode } from '@craftpad/shared';
 
 interface PrototypePlayerProps {
   open: boolean;
@@ -47,9 +47,9 @@ export function PrototypePlayer({ open, doc, onClose }: PrototypePlayerProps) {
 
     const background =
       fill?.type === 'solid'
-        ? fill.color
+        ? sanitizeColor(fill.color, 'transparent')
         : fill?.type === 'linear-gradient'
-          ? `linear-gradient(${fill.angle}deg, ${fill.startColor}, ${fill.endColor})`
+          ? `linear-gradient(${Number.isFinite(fill.angle) ? fill.angle : 135}deg, ${sanitizeColor(fill.startColor)}, ${sanitizeColor(fill.endColor)})`
           : 'transparent';
 
     return (
@@ -70,8 +70,8 @@ export function PrototypePlayer({ open, doc, onClose }: PrototypePlayerProps) {
           opacity: node.opacity,
           borderRadius: node.type === 'ellipse' ? '50%' : (node.cornerRadius ?? 0),
           background: node.type === 'text' ? 'transparent' : background,
-          border: stroke ? `${stroke.width}px solid ${stroke.color}` : undefined,
-          color: node.type === 'text' ? (fill?.type === 'solid' ? fill.color : '#0f172a') : '#fff',
+          border: stroke ? `${stroke.width}px solid ${sanitizeColor(stroke.color, '#94a3b8')}` : undefined,
+          color: node.type === 'text' ? (fill?.type === 'solid' ? sanitizeColor(fill.color, '#0f172a') : '#0f172a') : '#fff',
           fontSize: node.fontSize,
           fontWeight: node.fontWeight,
           lineHeight: node.lineHeight ?? 1.3,

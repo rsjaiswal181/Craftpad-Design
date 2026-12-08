@@ -5,6 +5,8 @@ import {
   createEmptyDocument,
   createId,
   createStarterTemplates,
+  isSafeIdentifier,
+  validateDesignDocument,
   type DesignDocument,
   type DesignOperation,
   type ProjectSummary,
@@ -21,16 +23,17 @@ export class ProjectStore {
 
   async init(): Promise<void> {
     if (this.initialized) return;
-    await mkdir(this.projectsDir, { recursive: true });
+    await mkdir(this.projectsDir, { recursive: true, mode: 0o700 });
     const entries = await readdir(this.projectsDir);
     const jsonFiles = entries.filter((name) => name.endsWith('.json'));
 
     for (const file of jsonFiles) {
       try {
         const raw = await readFile(join(this.projectsDir, file), 'utf8');
-        const doc = JSON.parse(raw) as DesignDocument;
-        if (doc?.id && Array.isArray(doc.pages) && doc.nodes) {
-          this.cache.set(doc.id, doc);
+        const parsed = JSON.parse(raw) as unknown;
+        const validated = validateDesignDocument(parsed);
+        if (validated.ok) {
+          this.cache.set(validated.document.id, validated.document);
         }
       } catch {
         // Ignore corrupt/partial files outside atomic rename
@@ -63,6 +66,7 @@ export class ProjectStore {
   }
 
   async getProject(id: string): Promise<DesignDocument | null> {
+    if (!isSafeIdentifier(id)) return null;
     await this.init();
     const found = this.cache.get(id);
     return found ? structuredClone(found) : null;
@@ -78,10 +82,17 @@ export class ProjectStore {
     let doc: DesignDocument;
 
     if (options.document) {
+      const validated = validateDesignDocument(options.document);
+      if (!validated.ok) {
+        throw new Error(validated.error);
+      }
       doc = {
-        ...structuredClone(options.document),
+        ...validated.document,
         id,
-        name: options.name?.trim() || options.document.name || 'Imported Design',
+        name:
+          (typeof options.name === 'string' && options.name.trim()
+            ? options.name.trim().slice(0, 120)
+            : validated.document.name) || 'Imported Design',
         updatedAt: new Date().toISOString(),
       };
     } else {
@@ -89,15 +100,20 @@ export class ProjectStore {
       const matched = templates.find((t) => t.templateId === options.templateId);
       if (matched) {
         doc = matched.create(id);
-        if (options.name?.trim()) {
-          doc.name = options.name.trim();
+        if (typeof options.name === 'string' && options.name.trim()) {
+          doc.name = options.name.trim().slice(0, 120);
         }
       } else {
-        doc = createEmptyDocument(id, options.name?.trim() || 'Untitled Design');
+        doc = createEmptyDocument(
+          id,
+          typeof options.name === 'string' && options.name.trim()
+            ? options.name.trim().slice(0, 120)
+            : 'Untitled Design',
+        );
       }
     }
 
-    await this.saveDocument(doc);
+    await this.persistDocument(doc);
     return structuredClone(doc);
   }
 
@@ -107,36 +123,40 @@ export class ProjectStore {
   }
 
   private async persistDocument(doc: DesignDocument): Promise<DesignDocument> {
+    if (!isSafeIdentifier(doc.id)) {
+      throw new Error('Invalid project identifier');
+    }
     const normalized: DesignDocument = {
       ...structuredClone(doc),
       updatedAt: new Date().toISOString(),
     };
     this.cache.set(normalized.id, normalized);
-    const targetPath = join(this.projectsDir, `${sanitizeId(normalized.id)}.json`);
+    const targetPath = join(this.projectsDir, `${normalized.id}.json`);
     const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(tempPath, JSON.stringify(normalized, null, 2), 'utf8');
+    await writeFile(tempPath, JSON.stringify(normalized, null, 2), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
     await rename(tempPath, targetPath);
     return structuredClone(normalized);
   }
 
   async applyOp(projectId: string, op: DesignOperation): Promise<DesignDocument | null> {
+    if (!isSafeIdentifier(projectId)) return null;
     await this.init();
     const current = this.cache.get(projectId);
     if (!current) return null;
     const next = applyOperation(current, op);
-    return this.saveDocument(next);
+    return this.persistDocument(next);
   }
 
   async deleteProject(id: string): Promise<boolean> {
+    if (!isSafeIdentifier(id)) return false;
     await this.init();
     if (!this.cache.has(id)) return false;
     this.cache.delete(id);
-    const targetPath = join(this.projectsDir, `${sanitizeId(id)}.json`);
+    const targetPath = join(this.projectsDir, `${id}.json`);
     await rm(targetPath, { force: true });
     return true;
   }
-}
-
-function sanitizeId(id: string): string {
-  return id.replace(/[^a-zA-Z0-9_-]/g, '_');
 }

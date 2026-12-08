@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
+import { apiFetch, setCsrfToken } from '../api.js';
 
 export interface UserSession {
   name: string;
@@ -19,15 +20,40 @@ export function LoginScreen({ initialSession, onLogin }: LoginScreenProps) {
   const [email, setEmail] = useState(initialSession?.email ?? '');
   const [color, setColor] = useState(initialSession?.color ?? PROFILE_COLORS[0]);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const performLogin = async (profile: UserSession) => {
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(profile),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(body.error || 'Authentication failed');
+        return;
+      }
+      const data = (await res.json()) as { user: UserSession; csrfToken: string };
+      setCsrfToken(data.csrfToken);
+      onLogin(data.user);
+    } catch {
+      setError('Unable to reach craftPadDesign authentication server.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError('Please enter your display name to join collaborative sessions.');
       return;
     }
-    onLogin({
+    await performLogin({
       name: trimmedName,
       email: email.trim() || `${trimmedName.toLowerCase().replace(/\s+/g, '.')}@craftpad.design`,
       color,
@@ -163,17 +189,18 @@ export function LoginScreen({ initialSession, onLogin }: LoginScreenProps) {
               </p>
             )}
 
-            <button type="submit" className="primary-btn" style={{ blockSize: 40, fontSize: 13 }}>
-              <span>Enter Design Studio</span>
+            <button type="submit" disabled={submitting} className="primary-btn" style={{ blockSize: 40, fontSize: 13 }}>
+              <span>{submitting ? 'Signing In…' : 'Enter Design Studio'}</span>
               <ArrowRight size={15} aria-hidden="true" />
             </button>
 
             <button
               type="button"
+              disabled={submitting}
               className="secondary-btn"
               style={{ blockSize: 36 }}
               onClick={() =>
-                onLogin({
+                performLogin({
                   name: `Guest ${Math.floor(10 + Math.random() * 89)}`,
                   email: 'guest@craftpad.design',
                   color,

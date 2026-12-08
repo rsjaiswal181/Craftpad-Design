@@ -16,55 +16,86 @@ describe('craftPadDesign backend & collaboration server', () => {
     }
   });
 
-  async function boot(): Promise<{ srv: CraftPadServerInstance; baseUrl: string; wsUrl: string }> {
+  async function boot(): Promise<{
+    srv: CraftPadServerInstance;
+    baseUrl: string;
+    wsUrl: string;
+    token: string;
+  }> {
     const dir = await mkdtemp(join(tmpdir(), 'craftpad-test-'));
     const srv = await startCraftPadServer({ port: 0, host: '127.0.0.1', dataDir: dir });
     cleanups.push(async () => {
       await srv.close();
       await rm(dir, { recursive: true, force: true });
     });
+    const baseUrl = `http://127.0.0.1:${srv.port}`;
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Test Designer', color: '#6366f1' }),
+    });
+    const { token } = (await loginRes.json()) as { token: string };
     return {
       srv,
-      baseUrl: `http://127.0.0.1:${srv.port}`,
-      wsUrl: `ws://127.0.0.1:${srv.port}/ws`,
+      baseUrl,
+      wsUrl: `ws://127.0.0.1:${srv.port}/ws?token=${encodeURIComponent(token)}`,
+      token,
     };
   }
 
   it('seeds starter templates and supports project CRUD and .craftpad export', async () => {
-    const { baseUrl } = await boot();
+    const { baseUrl, token } = await boot();
+    const authHeaders = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
 
-    const listRes = await fetch(`${baseUrl}/api/projects`);
+    const listRes = await fetch(`${baseUrl}/api/projects`, { headers: authHeaders });
     expect(listRes.status).toBe(200);
     const listData = (await listRes.json()) as { projects: ProjectSummary[] };
     expect(listData.projects.length).toBeGreaterThanOrEqual(2);
 
     const createRes = await fetch(`${baseUrl}/api/projects`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({ name: 'Test App UI', templateId: 'blank-canvas' }),
     });
     expect(createRes.status).toBe(201);
     const { project } = (await createRes.json()) as { project: DesignDocument };
     expect(project.name).toBe('Test App UI');
 
-    const exportRes = await fetch(`${baseUrl}/api/projects/${project.id}/export`);
+    const exportRes = await fetch(`${baseUrl}/api/projects/${project.id}/export`, {
+      headers: authHeaders,
+    });
     expect(exportRes.status).toBe(200);
     expect(exportRes.headers.get('content-disposition')).toContain('.craftpad');
     const exported = (await exportRes.json()) as DesignDocument;
     expect(exported.id).toBe(project.id);
 
-    const delRes = await fetch(`${baseUrl}/api/projects/${project.id}`, { method: 'DELETE' });
+    const delRes = await fetch(`${baseUrl}/api/projects/${project.id}`, {
+      method: 'DELETE',
+      headers: authHeaders,
+    });
     expect(delRes.status).toBe(200);
   });
 
   it('synchronizes real-time operations and cursor presence across two WebSocket clients', async () => {
-    const { baseUrl, wsUrl } = await boot();
-    const listRes = await fetch(`${baseUrl}/api/projects`);
+    const { baseUrl, wsUrl, token } = await boot();
+    const listRes = await fetch(`${baseUrl}/api/projects`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
     const { projects } = (await listRes.json()) as { projects: ProjectSummary[] };
     const projectId = projects[0].id;
 
+    const loginBob = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Bob', color: '#ec4899' }),
+    });
+    const { token: bobToken } = (await loginBob.json()) as { token: string };
+
     const ws1 = new WebSocket(wsUrl);
-    const ws2 = new WebSocket(wsUrl);
+    const ws2 = new WebSocket(`ws://127.0.0.1:${new URL(baseUrl).port}/ws?token=${encodeURIComponent(bobToken)}`);
     cleanups.push(async () => {
       ws1.close();
       ws2.close();
@@ -90,7 +121,7 @@ describe('craftPadDesign backend & collaboration server', () => {
     const init1Promise = waitMsg(ws1, (m) => m.type === 'init');
     const init2Promise = waitMsg(ws2, (m) => m.type === 'init');
 
-    ws1.send(JSON.stringify({ type: 'join', projectId, name: 'Alice', color: '#6366f1' }));
+    ws1.send(JSON.stringify({ type: 'join', projectId, name: 'Test Designer', color: '#6366f1' }));
     ws2.send(JSON.stringify({ type: 'join', projectId, name: 'Bob', color: '#ec4899' }));
 
     const init1 = await init1Promise;
@@ -147,7 +178,9 @@ describe('craftPadDesign backend & collaboration server', () => {
     expect(syncedOp.type).toBe('op_applied');
     expect(syncedPresence.type).toBe('presence_update');
 
-    const persistedRes = await fetch(`${baseUrl}/api/projects/${projectId}`);
+    const persistedRes = await fetch(`${baseUrl}/api/projects/${projectId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
     const { project } = (await persistedRes.json()) as { project: DesignDocument };
     expect(project.nodes['rect_collab_test']?.name).toBe('Synced Card');
   });

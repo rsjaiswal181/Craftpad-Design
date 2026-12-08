@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import {
   app,
   BaseWindow,
@@ -8,8 +8,10 @@ import {
   ipcMain,
   Menu,
   type MenuItemConstructorOptions,
+  session,
   WebContentsView,
 } from 'electron';
+import { validateDesignDocument } from '@craftpad/shared';
 
 interface TabEntry {
   id: string;
@@ -19,12 +21,16 @@ interface TabEntry {
 }
 
 const SHELL_HEIGHT = 40;
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 let mainWindow: BaseWindow | null = null;
 let shellView: WebContentsView | null = null;
 const tabs: TabEntry[] = [];
 let activeTabId: string | null = null;
 let serverUrl = 'http://127.0.0.1:4310';
 let serverClose: (() => Promise<void>) | null = null;
+let desktopStore: {
+  createProject: (opts: { document: unknown }) => Promise<{ id: string; name: string }>;
+} | null = null;
 
 function resolveClientDistDir(): string {
   const bundled = resolve(__dirname, 'client-dist');
@@ -35,7 +41,6 @@ function resolveClientDistDir(): string {
 async function bootLocalServer(): Promise<void> {
   const clientDistDir = resolveClientDistDir();
   const dataDir = join(app.getPath('userData'), 'craftpad-data');
-  // Use Function constructor to preserve native ESM import() in CommonJS output
   const dynamicImport = new Function('specifier', 'return import(specifier)') as (
     s: string,
   ) => Promise<{
@@ -44,7 +49,11 @@ async function bootLocalServer(): Promise<void> {
       host: string;
       dataDir: string;
       clientDistDir: string;
-    }) => Promise<{ port: number; close: () => Promise<void> }>;
+    }) => Promise<{
+      port: number;
+      store: { createProject: (opts: { document: unknown }) => Promise<{ id: string; name: string }> };
+      close: () => Promise<void>;
+    }>;
   }>;
   const mod = await dynamicImport('@craftpad/server');
   const instance = await mod.startCraftPadServer({
@@ -55,6 +64,17 @@ async function bootLocalServer(): Promise<void> {
   });
   serverUrl = `http://127.0.0.1:${instance.port}`;
   serverClose = instance.close;
+  desktopStore = instance.store;
+}
+
+function isTrustedAppUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    const server = new URL(serverUrl);
+    return parsed.origin === server.origin;
+  } catch {
+    return false;
+  }
 }
 
 function layoutViews(): void {
@@ -86,6 +106,7 @@ function broadcastTabsToShell(): void {
 
 function createTab(url = serverUrl, initialTitle = 'Workspace'): string {
   if (!mainWindow) return '';
+  const targetUrl = isTrustedAppUrl(url) ? url : serverUrl;
   const id = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const view = new WebContentsView({
     webPreferences: {
@@ -96,8 +117,16 @@ function createTab(url = serverUrl, initialTitle = 'Workspace'): string {
     },
   });
 
+  // Security guards: deny external popups and untrusted navigations
+  view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  view.webContents.on('will-navigate', (event, nextUrl) => {
+    if (!isTrustedAppUrl(nextUrl)) {
+      event.preventDefault();
+    }
+  });
+
   mainWindow.contentView.addChildView(view);
-  const entry: TabEntry = { id, title: initialTitle, url, view };
+  const entry: TabEntry = { id, title: initialTitle, url: targetUrl, view };
   tabs.push(entry);
 
   view.webContents.on('page-title-updated', (_e, title) => {
@@ -105,7 +134,7 @@ function createTab(url = serverUrl, initialTitle = 'Workspace'): string {
     broadcastTabsToShell();
   });
 
-  view.webContents.loadURL(url).catch(() => undefined);
+  view.webContents.loadURL(targetUrl).catch(() => undefined);
   activateTab(id);
   return id;
 }
@@ -143,8 +172,18 @@ async function openCraftpadDialog(): Promise<unknown | null> {
     properties: ['openFile'],
   });
   if (res.canceled || res.filePaths.length === 0) return null;
-  const raw = await readFile(res.filePaths[0], 'utf8');
-  return JSON.parse(raw);
+  const filePath = res.filePaths[0];
+  const info = await stat(filePath);
+  if (info.size > MAX_IMPORT_BYTES) {
+    throw new Error('Selected .craftpad file exceeds the 5 MB limit.');
+  }
+  const raw = await readFile(filePath, 'utf8');
+  const parsed = JSON.parse(raw) as unknown;
+  const check = validateDesignDocument(parsed);
+  if (!check.ok) {
+    throw new Error(`Invalid .craftpad file: ${check.error}`);
+  }
+  return check.document;
 }
 
 function installAppMenu(): void {
@@ -172,15 +211,17 @@ function installAppMenu(): void {
           label: 'Open .craftpad File…',
           accelerator: 'CmdOrCtrl+O',
           click: async () => {
-            const doc = (await openCraftpadDialog()) as { id?: string; name?: string } | null;
-            if (!doc) return;
-            const createRes = await fetch(`${serverUrl}/api/projects`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ document: doc }),
-            });
-            const { project } = (await createRes.json()) as { project: { id: string; name: string } };
-            createTab(`${serverUrl}/?project=${encodeURIComponent(project.id)}`, project.name);
+            try {
+              const doc = await openCraftpadDialog();
+              if (!doc || !desktopStore) return;
+              const project = await desktopStore.createProject({ document: doc });
+              createTab(`${serverUrl}/?project=${encodeURIComponent(project.id)}`, project.name);
+            } catch (err) {
+              dialog.showErrorBox(
+                'Unable to Open File',
+                err instanceof Error ? err.message : 'Invalid .craftpad file',
+              );
+            }
           },
         },
         {
@@ -254,6 +295,9 @@ function createMainWindow(): void {
       sandbox: true,
     },
   });
+  shellView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  shellView.webContents.on('will-navigate', (event) => event.preventDefault());
+
   mainWindow.contentView.addChildView(shellView);
   shellView.webContents.loadFile(join(__dirname, 'shell', 'shell.html')).catch(() => undefined);
   shellView.webContents.once('did-finish-load', () => broadcastTabsToShell());
@@ -268,29 +312,66 @@ function createMainWindow(): void {
   createTab(serverUrl, 'Workspace');
 }
 
-ipcMain.handle('shell:new-tab', () => createTab(serverUrl, 'Workspace'));
-ipcMain.handle('shell:activate-tab', (_e, id: string) => activateTab(id));
-ipcMain.handle('shell:close-tab', (_e, id: string) => closeTab(id));
-ipcMain.handle('shell:get-tabs', () => ({
-  activeTabId,
-  tabs: tabs.map((t) => ({ id: t.id, title: t.title })),
-}));
+function assertShellSender(event: Electron.IpcMainInvokeEvent): void {
+  if (!shellView || event.sender !== shellView.webContents) {
+    throw new Error('Unauthorized shell IPC sender');
+  }
+}
 
-ipcMain.handle('web:open-craftpad', async () => openCraftpadDialog());
-ipcMain.handle('web:save-craftpad', async (_e, filename: string, contents: string) => {
+function assertWebSender(event: Electron.IpcMainInvokeEvent): void {
+  const senderUrl = event.senderFrame?.url ?? '';
+  if (!isTrustedAppUrl(senderUrl)) {
+    throw new Error('Unauthorized web IPC sender');
+  }
+}
+
+ipcMain.handle('shell:new-tab', (e) => {
+  assertShellSender(e);
+  return createTab(serverUrl, 'Workspace');
+});
+ipcMain.handle('shell:activate-tab', (e, id: string) => {
+  assertShellSender(e);
+  if (typeof id === 'string') activateTab(id);
+});
+ipcMain.handle('shell:close-tab', (e, id: string) => {
+  assertShellSender(e);
+  if (typeof id === 'string') closeTab(id);
+});
+ipcMain.handle('shell:get-tabs', (e) => {
+  assertShellSender(e);
+  return {
+    activeTabId,
+    tabs: tabs.map((t) => ({ id: t.id, title: t.title })),
+  };
+});
+
+ipcMain.handle('web:open-craftpad', async (e) => {
+  assertWebSender(e);
+  return openCraftpadDialog();
+});
+ipcMain.handle('web:save-craftpad', async (e, filename: string, contents: string) => {
+  assertWebSender(e);
+  if (typeof filename !== 'string' || typeof contents !== 'string' || contents.length > MAX_IMPORT_BYTES) {
+    throw new Error('Invalid save payload');
+  }
+  const safeName = basename(filename).replace(/[^a-zA-Z0-9._-]/g, '-') || 'design.craftpad';
   const res = await dialog.showSaveDialog({
     title: 'Save craftPadDesign File',
-    defaultPath: filename,
+    defaultPath: safeName,
     filters: [{ name: 'craftPadDesign Files', extensions: ['craftpad'] }],
   });
   if (res.canceled || !res.filePath) return false;
-  await writeFile(res.filePath, contents, 'utf8');
+  await writeFile(res.filePath, contents, { encoding: 'utf8', mode: 0o600 });
   return true;
 });
 
 app.setAsDefaultProtocolClient('craftpad');
 
 app.whenReady().then(async () => {
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
+
   await bootLocalServer();
   installAppMenu();
   createMainWindow();

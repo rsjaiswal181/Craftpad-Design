@@ -3,38 +3,82 @@ import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   createId,
+  isSafeIdentifier,
+  validateDesignOperation,
   type CollaboratorPresence,
   type CollabClientMessage,
   type CollabServerMessage,
 } from '@craftpad/shared';
+import {
+  extractAuthToken,
+  isAllowedOrigin,
+  type AuthenticatedUser,
+  type SessionManager,
+} from './auth.js';
 import type { ProjectStore } from './store.js';
 
 interface RoomClient {
   clientId: string;
   projectId: string;
+  user: AuthenticatedUser;
   socket: WebSocket;
   presence: CollaboratorPresence;
+  windowStart: number;
+  msgCount: number;
 }
+
+const MAX_WS_PAYLOAD_BYTES = 1024 * 1024;
+const MAX_WS_MSGS_PER_SEC = 120;
 
 export class CollaborationHub {
   private readonly wss: WebSocketServer;
   private readonly rooms = new Map<string, Map<string, RoomClient>>();
   private readonly store: ProjectStore;
+  private readonly sessions: SessionManager;
+  private readonly getPort: () => number;
+  private readonly extraOrigins: string[];
 
-  constructor(store: ProjectStore) {
+  constructor(
+    store: ProjectStore,
+    sessions: SessionManager,
+    getPort: () => number,
+    extraOrigins: string[] = [],
+  ) {
     this.store = store;
-    this.wss = new WebSocketServer({ noServer: true });
-    this.wss.on('connection', (socket) => this.handleConnection(socket));
+    this.sessions = sessions;
+    this.getPort = getPort;
+    this.extraOrigins = extraOrigins;
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD_BYTES });
+    this.wss.on('connection', (socket: WebSocket, _request: IncomingMessage, user: AuthenticatedUser) =>
+      this.handleConnection(socket, user),
+    );
   }
 
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
     const url = new URL(request.url ?? '/', 'http://localhost');
     if (url.pathname !== '/ws') {
+      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
       socket.destroy();
       return;
     }
+
+    if (!isAllowedOrigin(request.headers.origin, this.getPort(), this.extraOrigins)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const { token } = extractAuthToken(request);
+    const queryToken = url.searchParams.get('token') ?? undefined;
+    const user = this.sessions.verifyToken(token ?? queryToken);
+    if (!user) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     this.wss.handleUpgrade(request, socket, head, (ws) => {
-      this.wss.emit('connection', ws, request);
+      this.wss.emit('connection', ws, request, user);
     });
   }
 
@@ -50,10 +94,23 @@ export class CollaborationHub {
     });
   }
 
-  private handleConnection(socket: WebSocket): void {
+  private handleConnection(socket: WebSocket, user: AuthenticatedUser): void {
     let activeClient: RoomClient | null = null;
+    let rateStart = Date.now();
+    let rateCount = 0;
 
     socket.on('message', async (raw) => {
+      const now = Date.now();
+      if (now - rateStart >= 1000) {
+        rateStart = now;
+        rateCount = 0;
+      }
+      rateCount += 1;
+      if (rateCount > MAX_WS_MSGS_PER_SEC) {
+        socket.close(1008, 'Rate limit exceeded');
+        return;
+      }
+
       let message: CollabClientMessage;
       try {
         message = JSON.parse(raw.toString()) as CollabClientMessage;
@@ -61,7 +118,10 @@ export class CollaborationHub {
         return;
       }
 
+      if (!message || typeof message !== 'object') return;
+
       if (message.type === 'join') {
+        if (!isSafeIdentifier(message.projectId)) return;
         const doc = await this.store.getProject(message.projectId);
         if (!doc) return;
 
@@ -71,11 +131,16 @@ export class CollaborationHub {
 
         const clientId = createId('peer');
         const room = this.getOrCreateRoom(message.projectId);
+        const pageId =
+          isSafeIdentifier(message.pageId) && doc.pages.some((p) => p.id === message.pageId)
+            ? message.pageId
+            : doc.activePageId;
+
         const presence: CollaboratorPresence = {
           clientId,
-          name: message.name.slice(0, 40) || 'Designer',
-          color: message.color || '#6366f1',
-          pageId: message.pageId || doc.activePageId,
+          name: user.name,
+          color: user.color,
+          pageId,
           cursor: null,
           selection: [],
           lastSeen: Date.now(),
@@ -84,8 +149,11 @@ export class CollaborationHub {
         activeClient = {
           clientId,
           projectId: message.projectId,
+          user,
           socket,
           presence,
+          windowStart: Date.now(),
+          msgCount: 0,
         };
         room.set(clientId, activeClient);
 
@@ -103,11 +171,24 @@ export class CollaborationHub {
       if (!activeClient) return;
 
       if (message.type === 'presence') {
+        const cursor =
+          message.cursor &&
+          typeof message.cursor.x === 'number' &&
+          Number.isFinite(message.cursor.x) &&
+          typeof message.cursor.y === 'number' &&
+          Number.isFinite(message.cursor.y)
+            ? { x: message.cursor.x, y: message.cursor.y }
+            : null;
+        const selection = Array.isArray(message.selection)
+          ? message.selection.filter((id): id is string => isSafeIdentifier(id)).slice(0, 100)
+          : [];
+        const pageId = isSafeIdentifier(message.pageId) ? message.pageId : activeClient.presence.pageId;
+
         activeClient.presence = {
           ...activeClient.presence,
-          pageId: message.pageId,
-          cursor: message.cursor,
-          selection: message.selection,
+          pageId,
+          cursor,
+          selection,
           lastSeen: Date.now(),
         };
         this.broadcastPresence(activeClient.projectId, activeClient.clientId);
@@ -115,14 +196,19 @@ export class CollaborationHub {
       }
 
       if (message.type === 'op') {
-        const updated = await this.store.applyOp(activeClient.projectId, message.op);
+        if (!isSafeIdentifier(message.opId)) return;
+        const validated = validateDesignOperation(message.op);
+        if (!validated.ok) return;
+
+        const updated = await this.store.applyOp(activeClient.projectId, validated.op);
         if (!updated) return;
+
         const broadcast: CollabServerMessage = {
           type: 'op_applied',
           opId: message.opId,
           authorId: activeClient.clientId,
           version: updated.version,
-          op: message.op,
+          op: validated.op,
         };
         this.broadcast(activeClient.projectId, broadcast);
       }

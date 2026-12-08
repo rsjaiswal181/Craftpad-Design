@@ -1,14 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { flipFuses, FuseV1Options, FuseVersion } from '@electron/fuses';
 import { packager } from '@electron/packager';
 import { stageDesktopApp } from './stage-app.mjs';
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = resolve(desktopRoot, '..');
+const electronPkg = JSON.parse(readFileSync(resolve(repoRoot, 'node_modules/electron/package.json'), 'utf8'));
 const releaseDir = resolve(desktopRoot, 'release');
 const stageDir = stageDesktopApp(desktopRoot);
 const targetArch = process.env.CRAFTPAD_MAC_ARCH || 'universal';
+const electronVersion = process.env.CRAFTPAD_ELECTRON_VERSION || electronPkg.version;
+const electronZipDir = process.env.CRAFTPAD_ELECTRON_ZIP_DIR;
 
 let appPaths;
 try {
@@ -23,7 +28,8 @@ try {
     overwrite: true,
     asar: true,
     icon: resolve(desktopRoot, 'assets/icon.icns'),
-    electronVersion: '35.7.5',
+    electronVersion,
+    ...(electronZipDir ? { electronZipDir } : {}),
     extendInfo: {
       CFBundleDisplayName: 'craftPadDesign',
       CFBundleName: 'craftPadDesign',
@@ -46,6 +52,15 @@ const appBundle = join(outFolder, 'craftPadDesign.app');
 if (!existsSync(appBundle)) {
   throw new Error(`Expected app bundle missing at ${appBundle}`);
 }
+
+await flipFuses(appBundle, {
+  version: FuseVersion.V1,
+  [FuseV1Options.RunAsNode]: false,
+  [FuseV1Options.EnableCookieEncryption]: true,
+  [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+  [FuseV1Options.EnableNodeCliInspectArguments]: false,
+  [FuseV1Options.OnlyLoadAppFromAsar]: true,
+});
 
 // Assemble macOS DMG staging folder with Applications link and background asset
 const dmgStage = resolve(releaseDir, '.dmg-stage');
