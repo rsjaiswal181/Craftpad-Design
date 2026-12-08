@@ -1,4 +1,41 @@
-import type { DesignDocument, DesignNode } from '@craftpad/shared';
+import type { DesignDocument, DesignNode, PathPoint } from '@craftpad/shared';
+
+function contourToSvgD(pts: PathPoint[], x: number, y: number, closed?: boolean): string {
+  if (pts.length === 0) return '';
+  const segs: string[] = [`M ${x + pts[0].x} ${y + pts[0].y}`];
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    if (
+      prev.cp2x !== undefined ||
+      prev.cp2y !== undefined ||
+      curr.cp1x !== undefined ||
+      curr.cp1y !== undefined
+    ) {
+      segs.push(
+        `C ${x + (prev.cp2x ?? prev.x)} ${y + (prev.cp2y ?? prev.y)} ${x + (curr.cp1x ?? curr.x)} ${y + (curr.cp1y ?? curr.y)} ${x + curr.x} ${y + curr.y}`,
+      );
+    } else {
+      segs.push(`L ${x + curr.x} ${y + curr.y}`);
+    }
+  }
+  if (closed) {
+    const last = pts[pts.length - 1];
+    const first = pts[0];
+    if (
+      last.cp2x !== undefined ||
+      last.cp2y !== undefined ||
+      first.cp1x !== undefined ||
+      first.cp1y !== undefined
+    ) {
+      segs.push(
+        `C ${x + (last.cp2x ?? last.x)} ${y + (last.cp2y ?? last.y)} ${x + (first.cp1x ?? first.x)} ${y + (first.cp1y ?? first.y)} ${x + first.x} ${y + first.y}`,
+      );
+    }
+    segs.push('Z');
+  }
+  return segs.join(' ');
+}
 import { getAbsoluteBounds } from './geometry.js';
 import { getPolygonVertices, getStarVertices } from './renderer.js';
 
@@ -113,12 +150,17 @@ export function exportPageToSvg(doc: DesignDocument, pageId: string): string {
       parts.push(
         `<image x="${x}" y="${y}" width="${node.width}" height="${node.height}" href="${escapeXml(node.imageUrl)}" preserveAspectRatio="xMidYMid slice" opacity="${node.opacity}"/>`,
       );
-    } else if (node.type === 'path' && node.points && node.points.length > 0) {
-      const d = node.points
-        .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${x + pt.x} ${y + pt.y}`)
-        .join(' ');
+    } else if (node.type === 'path' && node.contours && node.contours.length > 0) {
+      const d = node.contours.map((c) => contourToSvgD(c, x, y, true)).join(' ');
+      const rule = node.fillRule ? ` fill-rule="${node.fillRule}"` : '';
       parts.push(
-        `<path d="${d}${node.closed ? ' Z' : ''}" fill="${escapeXml(fillAttr)}" ${strokeAttr} opacity="${node.opacity}"/>`,
+        `<path d="${d}" fill="${escapeXml(fillAttr)}"${rule} ${strokeAttr} opacity="${node.opacity}"/>`,
+      );
+    } else if (node.type === 'path' && node.points && node.points.length > 0) {
+      const d = contourToSvgD(node.points, x, y, node.closed);
+      const rule = node.fillRule ? ` fill-rule="${node.fillRule}"` : '';
+      parts.push(
+        `<path d="${d}" fill="${escapeXml(fillAttr)}"${rule} ${strokeAttr} opacity="${node.opacity}"/>`,
       );
     } else {
       const r = node.cornerRadius ?? 0;

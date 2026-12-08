@@ -318,6 +318,7 @@ export async function startCraftPadServer(
       await store.flushAll();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
+        server.closeAllConnections?.();
       });
     },
   };

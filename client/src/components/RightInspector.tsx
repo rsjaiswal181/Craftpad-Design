@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Copy, Component, FlipHorizontal, FlipVertical, FolderKanban, Trash2, Unlink } from 'lucide-react';
 import {
   createId,
@@ -9,6 +10,7 @@ import {
   type PrototypeInteraction,
   type SizingMode,
 } from '@craftpad/shared';
+import type { BooleanOpKind } from '../engine/boolean.js';
 import type { InspectorMode } from '../state/useDesignStore.js';
 import { exportNodeToCss } from '../engine/export.js';
 
@@ -17,6 +19,8 @@ interface RightInspectorProps {
   selectedIds: string[];
   mode: InspectorMode;
   setMode: (m: InspectorMode) => void;
+  editingPathNodeId?: string | null;
+  setEditingPathNodeId?: (id: string | null) => void;
   onUpdateNode: (nodeId: string, patch: Partial<DesignNode>) => void;
   onDeleteSelected: () => void;
   onDuplicateSelected: () => void;
@@ -26,10 +30,16 @@ interface RightInspectorProps {
   onUngroupSelected?: () => void;
   onAlignSelected?: (align: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
   onDistributeSelected?: (axis: 'horizontal' | 'vertical') => void;
+  onBooleanOp?: (op: BooleanOpKind) => void;
+  onAddGuide?: (orientation: 'horizontal' | 'vertical', position: number) => void;
+  onRemoveGuide?: (guideId: string) => void;
 }
 
 export function RightInspector(props: RightInspectorProps) {
   const { doc, selectedIds, mode, setMode, onUpdateNode } = props;
+  const [guideOrientation, setGuideOrientation] = useState<'horizontal' | 'vertical'>('vertical');
+  const [guidePos, setGuidePos] = useState('200');
+  const activePage = doc.pages.find((p) => p.id === doc.activePageId);
   const node = selectedIds.length === 1 ? doc.nodes[selectedIds[0]] : null;
   const frames = Object.values(doc.nodes).filter(
     (n) => (n.type === 'frame' || n.type === 'component') && !n.parentId,
@@ -149,7 +159,84 @@ export function RightInspector(props: RightInspectorProps) {
                   <Trash2 size={13} aria-hidden="true" /> Delete
                 </button>
               </div>
+              {props.onBooleanOp && (
+                <div>
+                  <div className="panel-title" style={{ marginBottom: 6 }}>Boolean Combine</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 4 }}>
+                    <button type="button" className="secondary-btn" onClick={() => props.onBooleanOp?.('union')}>
+                      Union
+                    </button>
+                    <button type="button" className="secondary-btn" onClick={() => props.onBooleanOp?.('subtract')}>
+                      Subtract
+                    </button>
+                    <button type="button" className="secondary-btn" onClick={() => props.onBooleanOp?.('intersect')}>
+                      Intersect
+                    </button>
+                    <button type="button" className="secondary-btn" onClick={() => props.onBooleanOp?.('exclude')}>
+                      Exclude
+                    </button>
+                  </div>
+                </div>
+              )}
             </>
+          )}
+          {selectedIds.length === 0 && props.onAddGuide && (
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10, marginTop: 4 }}>
+              <div className="panel-title" style={{ marginBottom: 6 }}>Page Guides</div>
+              <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
+                <select
+                  aria-label="Guide Axis"
+                  className="field-input"
+                  value={guideOrientation}
+                  onChange={(e) => setGuideOrientation(e.target.value as 'horizontal' | 'vertical')}
+                >
+                  <option value="vertical">Vertical (X)</option>
+                  <option value="horizontal">Horizontal (Y)</option>
+                </select>
+                <input
+                  aria-label="Guide Position"
+                  type="number"
+                  className="field-input"
+                  value={guidePos}
+                  onChange={(e) => setGuidePos(e.target.value)}
+                  style={{ maxWidth: 72 }}
+                />
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => props.onAddGuide?.(guideOrientation, Number(guidePos) || 0)}
+                >
+                  + Guide
+                </button>
+              </div>
+              {(activePage?.guides ?? []).map((g) => (
+                <div
+                  key={g.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    fontSize: 11,
+                    padding: '3px 6px',
+                    background: 'var(--bg-elevated)',
+                    borderRadius: 6,
+                    marginBottom: 4,
+                  }}
+                >
+                  <span>
+                    {g.orientation === 'vertical' ? 'X' : 'Y'}: {g.position}px
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Remove ${g.orientation} guide at ${g.position}`}
+                    onClick={() => props.onRemoveGuide?.(g.id)}
+                  >
+                    <Trash2 size={12} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       ) : mode === 'design' ? (
@@ -372,6 +459,55 @@ export function RightInspector(props: RightInspectorProps) {
               </div>
             )}
           </div>
+
+          {node.type === 'path' && node.points && node.points.length >= 2 && (
+            <div className="panel-section">
+              <h3 className="panel-title">Vector Path & Bézier Nodes</h3>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={props.editingPathNodeId === node.id ? 'primary-btn' : 'secondary-btn'}
+                  onClick={() =>
+                    props.setEditingPathNodeId?.(
+                      props.editingPathNodeId === node.id ? null : node.id,
+                    )
+                  }
+                >
+                  {props.editingPathNodeId === node.id ? 'Done Editing Nodes' : 'Edit Vector Nodes'}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => onUpdateNode(node.id, { closed: !node.closed })}
+                >
+                  {node.closed ? 'Open Path' : 'Close Path'}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => {
+                    const pts = node.points ?? [];
+                    const smoothed = pts.map((pt, i) => {
+                      const prev = pts[(i - 1 + pts.length) % pts.length];
+                      const next = pts[(i + 1) % pts.length];
+                      const dx = (next.x - prev.x) * 0.18;
+                      const dy = (next.y - prev.y) * 0.18;
+                      return {
+                        ...pt,
+                        cp1x: Math.round(pt.x - dx),
+                        cp1y: Math.round(pt.y - dy),
+                        cp2x: Math.round(pt.x + dx),
+                        cp2y: Math.round(pt.y + dy),
+                      };
+                    });
+                    onUpdateNode(node.id, { points: smoothed });
+                  }}
+                >
+                  Smooth Curve
+                </button>
+              </div>
+            </div>
+          )}
 
           {node.parentId &&
             doc.nodes[node.parentId]?.layoutMode &&

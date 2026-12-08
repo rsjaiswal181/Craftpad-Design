@@ -149,6 +149,8 @@ test('full studio design journey: canvas, shapes, text, properties, auto-layout,
   const svgContent = await readFile(svgPath!, 'utf8');
   expect(svgContent).toContain('<svg');
   expect(svgContent).toContain('Launch QA Flow');
+  expect(svgContent).toContain('<linearGradient');
+  expect(svgContent).toContain('stroke-width="3"');
 
   await page.getByRole('button', { name: 'Export Options' }).click();
   const [pngDownload] = await Promise.all([
@@ -158,6 +160,10 @@ test('full studio design journey: canvas, shapes, text, properties, auto-layout,
   const pngPath = await pngDownload.path();
   const pngBytes = await readFile(pngPath!);
   expect(pngBytes.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const pngWidth = pngBytes.readUInt32BE(16);
+  const pngHeight = pngBytes.readUInt32BE(20);
+  expect(pngWidth).toBeGreaterThanOrEqual(400);
+  expect(pngHeight).toBeGreaterThanOrEqual(300);
 
   await page.getByRole('button', { name: 'Export Options' }).click();
   const [craftpadDownload] = await Promise.all([
@@ -166,11 +172,42 @@ test('full studio design journey: canvas, shapes, text, properties, auto-layout,
   ]);
   const craftpadJson = JSON.parse(await readFile((await craftpadDownload.path())!, 'utf8'));
   expect(craftpadJson.name).toBe('QA E2E Project');
+  expect(craftpadJson.pages).toHaveLength(2);
 
-  // 11. Reload page & verify persistence recovery
+  // Verify saved document structure directly on backend API before and after reload
+  const projectId = new URL(page.url()).searchParams.get('project')!;
+  const savedBeforeReload = await page.evaluate(async (pid) => {
+    const r = await fetch(`/api/projects/${pid}`, { credentials: 'include' });
+    return (await r.json()).project;
+  }, projectId);
+  const heroNodes = Object.values(savedBeforeReload.nodes as Record<string, any>).filter(
+    (n) => n.name === 'Hero Card',
+  );
+  const heroMaster = heroNodes.find((n) => n.type === 'component');
+  const heroInst = heroNodes.find((n) => n.type === 'instance');
+  expect(heroMaster?.width).toBe(220);
+  expect(heroMaster?.height).toBe(110);
+  expect(heroMaster?.cornerRadius).toBe(16);
+  expect(heroMaster?.fills?.[0]?.type).toBe('linear-gradient');
+  expect(heroMaster?.strokes?.[0]?.width).toBe(3);
+  expect(heroMaster?.effects?.[0]?.type).toBe('drop-shadow');
+  expect(heroInst?.componentId).toBe(heroMaster?.componentId);
+  const desktopFrame = Object.values(savedBeforeReload.nodes as Record<string, any>).find(
+    (n) => n.name === 'Desktop 1440',
+  );
+  expect(desktopFrame?.layoutMode).toBe('vertical');
+  expect(desktopFrame?.itemSpacing).toBe(24);
+
+  // 11. Reload page & verify persistence recovery in both UI and saved document
   await page.reload();
   await expect(page.locator('.layer-row', { hasText: 'Second Screen' })).toBeVisible();
   await expect(page.locator('.layer-row', { hasText: 'Hero Card' }).first()).toBeVisible();
+  const savedAfterReload = await page.evaluate(async (pid) => {
+    const r = await fetch(`/api/projects/${pid}`, { credentials: 'include' });
+    return (await r.json()).project;
+  }, projectId);
+  expect(Object.keys(savedAfterReload.nodes).length).toBe(Object.keys(savedBeforeReload.nodes).length);
+  expect(savedAfterReload.pages).toHaveLength(2);
   expect(consoleErrors).toEqual([]);
 });
 
@@ -207,6 +244,19 @@ test('real-time multiplayer WebSocket collaboration syncs edits between two brow
     await pageA.mouse.up();
 
     await expect(pageB.locator('.layer-row', { hasText: 'Ellipse' })).toBeVisible();
+
+    // Verify synced document persisted cleanly to backend with Ellipse dimensions
+    const roomPid = new URL(roomUrl).searchParams.get('project')!;
+    const syncedDoc = await pageB.evaluate(async (pid) => {
+      const r = await fetch(`/api/projects/${pid}`, { credentials: 'include' });
+      return (await r.json()).project;
+    }, roomPid);
+    const ellipseNode = Object.values(syncedDoc.nodes as Record<string, any>).find(
+      (n) => n.type === 'ellipse',
+    );
+    expect(ellipseNode).toBeTruthy();
+    expect(ellipseNode.width).toBeGreaterThanOrEqual(80);
+    expect(ellipseNode.height).toBeGreaterThanOrEqual(80);
   } finally {
     await ctxA.close();
     await ctxB.close();

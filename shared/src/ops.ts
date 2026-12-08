@@ -192,6 +192,75 @@ export function applyOperation(doc: DesignDocument, op: DesignOperation): Design
       return next;
     }
 
+    case 'set_page_guides': {
+      next.pages = next.pages.map((p) =>
+        p.id === op.pageId ? { ...p, guides: structuredClone(op.guides) } : p,
+      );
+      return next;
+    }
+
+    case 'replace_nodes_with': {
+      const toDelete = new Set<string>();
+      for (const id of op.removeIds) {
+        collectSubtreeIds(next.nodes, id, toDelete);
+      }
+      let insertParent = op.node.parentId;
+      let insertIndex: number | undefined;
+      const firstId = op.removeIds[0];
+      if (firstId && next.nodes[firstId]) {
+        insertParent = next.nodes[firstId].parentId;
+        if (insertParent && next.nodes[insertParent]?.children) {
+          insertIndex = next.nodes[insertParent].children!.indexOf(firstId);
+        } else {
+          const p = next.pages.find((pg) => pg.id === op.pageId);
+          if (p) insertIndex = p.rootIds.indexOf(firstId);
+        }
+      }
+
+      for (const id of op.removeIds) {
+        const node = next.nodes[id];
+        if (node?.parentId && next.nodes[node.parentId]?.children) {
+          next.nodes[node.parentId] = {
+            ...next.nodes[node.parentId],
+            children: next.nodes[node.parentId].children!.filter((cid) => !toDelete.has(cid)),
+          };
+        }
+      }
+      next.pages = next.pages.map((page) => ({
+        ...page,
+        rootIds: page.rootIds.filter((rid) => !toDelete.has(rid)),
+      }));
+      for (const id of toDelete) {
+        delete next.nodes[id];
+      }
+
+      const newNode: DesignNode = { ...structuredClone(op.node), parentId: insertParent ?? null };
+      next.nodes[newNode.id] = newNode;
+      if (insertParent && next.nodes[insertParent]) {
+        const parent = { ...next.nodes[insertParent] };
+        const list = parent.children ? [...parent.children] : [];
+        const idx =
+          insertIndex !== undefined && insertIndex >= 0 && insertIndex <= list.length
+            ? insertIndex
+            : list.length;
+        list.splice(idx, 0, newNode.id);
+        parent.children = list;
+        next.nodes[insertParent] = parent;
+      } else {
+        const pIdx = next.pages.findIndex((p) => p.id === op.pageId);
+        if (pIdx !== -1) {
+          const rootIds = [...next.pages[pIdx].rootIds];
+          const idx =
+            insertIndex !== undefined && insertIndex >= 0 && insertIndex <= rootIds.length
+              ? insertIndex
+              : rootIds.length;
+          rootIds.splice(idx, 0, newNode.id);
+          next.pages[pIdx] = { ...next.pages[pIdx], rootIds };
+        }
+      }
+      return next;
+    }
+
     case 'create_component': {
       const node = next.nodes[op.nodeId];
       if (node) {

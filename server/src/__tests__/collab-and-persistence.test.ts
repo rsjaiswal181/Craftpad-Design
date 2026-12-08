@@ -192,6 +192,117 @@ describe('craftPadDesign persistence, recovery & WebSocket edge cases', () => {
     expect(closeCode).toBe(1008);
   });
 
+  it('deduplicates replayed opIds on reconnect and converges concurrent peer edits', async () => {
+    const { srv, baseUrl } = await bootServer();
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'MergeTester', color: '#8b5cf6' }),
+    });
+    const { token } = (await loginRes.json()) as { token: string };
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const { project } = (await (
+      await fetch(`${baseUrl}/api/projects`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Conflict Merge Room' }),
+      })
+    ).json()) as { project: DesignDocument };
+
+    const ws1 = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const ws2 = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    cleanups.push(async () => {
+      ws1.close();
+      ws2.close();
+    });
+
+    await Promise.all([
+      new Promise<void>((r) => ws1.once('open', () => r())),
+      new Promise<void>((r) => ws2.once('open', () => r())),
+    ]);
+
+    const waitMsg = (ws: WebSocket, pred: (m: CollabServerMessage) => boolean) =>
+      new Promise<CollabServerMessage>((resolve) => {
+        const fn = (raw: WebSocket.RawData) => {
+          const parsed = JSON.parse(raw.toString()) as CollabServerMessage;
+          if (pred(parsed)) {
+            ws.off('message', fn);
+            resolve(parsed);
+          }
+        };
+        ws.on('message', fn);
+      });
+
+    const p1 = waitMsg(ws1, (m) => m.type === 'init');
+    const p2 = waitMsg(ws2, (m) => m.type === 'init');
+    ws1.send(JSON.stringify({ type: 'join', projectId: project.id, name: 'P1', color: '#6366f1' }));
+    ws2.send(JSON.stringify({ type: 'join', projectId: project.id, name: 'P2', color: '#10b981' }));
+    await Promise.all([p1, p2]);
+
+    const nodeOp = {
+      type: 'add_node',
+      pageId: project.activePageId,
+      node: {
+        id: 'dedup_rect',
+        type: 'rect',
+        name: 'Shared Box',
+        parentId: null,
+        x: 50,
+        y: 50,
+        width: 100,
+        height: 80,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [],
+        strokes: [],
+        effects: [],
+      },
+    };
+
+    const appliedFirst = waitMsg(ws2, (m) => m.type === 'op_applied' && m.opId === 'op_dedup_1');
+    ws1.send(JSON.stringify({ type: 'op', opId: 'op_dedup_1', baseVersion: 1, op: nodeOp }));
+    await appliedFirst;
+
+    // Replaying identical opId must return ack cleanly without bumping version or duplicating
+    const replayAck = waitMsg(ws1, (m) => m.type === 'op_applied' && m.opId === 'op_dedup_1');
+    ws1.send(JSON.stringify({ type: 'op', opId: 'op_dedup_1', baseVersion: 1, op: nodeOp }));
+    const replayMsg = await replayAck;
+    expect(replayMsg.type === 'op_applied' ? replayMsg.version : -1).toBe(2);
+
+    // Concurrent updates with stale baseVersion converge onto authoritative store state
+    const u1 = waitMsg(ws2, (m) => m.type === 'op_applied' && m.opId === 'op_conc_x');
+    const u2 = waitMsg(ws1, (m) => m.type === 'op_applied' && m.opId === 'op_conc_y');
+    ws1.send(
+      JSON.stringify({
+        type: 'op',
+        opId: 'op_conc_x',
+        baseVersion: 1,
+        op: { type: 'update_node', nodeId: 'dedup_rect', patch: { x: 240 } },
+      }),
+    );
+    ws2.send(
+      JSON.stringify({
+        type: 'op',
+        opId: 'op_conc_y',
+        baseVersion: 1,
+        op: { type: 'update_node', nodeId: 'dedup_rect', patch: { y: 310 } },
+      }),
+    );
+    await Promise.all([u1, u2]);
+
+    const finalDoc = (await (await fetch(`${baseUrl}/api/projects/${project.id}`, { headers })).json()) as {
+      project: DesignDocument;
+    };
+    expect(finalDoc.project.nodes['dedup_rect']?.x).toBe(240);
+    expect(finalDoc.project.nodes['dedup_rect']?.y).toBe(310);
+  });
+
   it('rejects malformed JSON cleanly without leaking stack traces', async () => {
     const { baseUrl } = await bootServer();
     const res = await fetch(`${baseUrl}/api/auth/login`, {

@@ -443,6 +443,9 @@ export function App() {
           theme={store.theme}
           showGrid={store.showGrid}
           showRulers={store.showRulers}
+          editingPathNodeId={store.editingPathNodeId}
+          setEditingPathNodeId={store.setEditingPathNodeId}
+          onAddGuide={store.addPageGuide}
           zoom={store.zoom}
           setZoom={store.setZoom}
           pan={store.pan}
@@ -468,6 +471,8 @@ export function App() {
           selectedIds={store.selectedIds}
           mode={store.mode}
           setMode={store.setMode}
+          editingPathNodeId={store.editingPathNodeId}
+          setEditingPathNodeId={store.setEditingPathNodeId}
           onUpdateNode={store.updateNode}
           onDeleteSelected={store.deleteSelected}
           onDuplicateSelected={store.duplicateSelected}
@@ -477,6 +482,9 @@ export function App() {
           onUngroupSelected={store.ungroupSelected}
           onAlignSelected={store.alignSelected}
           onDistributeSelected={store.distributeSelected}
+          onBooleanOp={store.applyBooleanOp}
+          onAddGuide={store.addPageGuide}
+          onRemoveGuide={store.removePageGuide}
         />
       </div>
 

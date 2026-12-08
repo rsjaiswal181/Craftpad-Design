@@ -14,17 +14,18 @@
 - [x] Layers & Navigation: Layer Search, inline rename, Forward/Backward reorder, New Page starter frame, dot grid, toggleable Rulers, Context Menu, Bottom Status Bar
 - [x] Typography & Auto Layout: Font Family, Line Height, Letter Spacing, Align, Underline/Strikethrough, Full Auto Layout Padding/Main Align/Cross Align/`Hug Contents`/`Fill Container`
 
-## P2 — Professional Design Systems & Vector Depth (**Partially Completed**)
-- [x] Components: Multi-layer instance cloning, live master propagation, instance overrides (`overriddenFields`), `Detach Instance`
-- [ ] Vector Bezier handles (`cp1`/`cp2`), anchor editing mode, and Boolean operations (Union / Subtract / Intersect / Exclude)
+## P2 — Professional Design Systems & Vector Depth (**Completed Core Vector & Component Mechanics**)
+- [x] Components: Multi-layer instance cloning (`sourceNodeId`), live master & child propagation, instance overrides (`overriddenFields`), `Detach Instance`
+- [x] Vector Bézier pen handles (`cp1`/`cp2`), Vector Node Edit Mode (anchor & handle dragging), Smooth Curve, and Boolean operations (`Union` / `Subtract` / `Intersect` / `Exclude` via `boolean.ts`)
+- [x] Persistent horizontal/vertical Page Guides with custom-guide snapping (`set_page_guides`)
 - [ ] Color, Typography & Effect Variables/Styles collections with multi-mode theme tokens
 - [ ] Multi-fill, multi-stroke, stroke alignment (inside/center/outside), Inner Shadow, Layer Blur, Background Blur, Radial/Angular gradients
 
-## P3 — Advanced Prototyping, Collaboration & Handoff (**Partially Completed**)
+## P3 — Advanced Prototyping, Collaboration & Handoff (**Significantly Completed**)
 - [x] Prototype runtime: `On Click` / `On Hover` triggers, `Navigate` / `Back` / `Overlay`, `Dissolve` & `Slide Left` animations
 - [x] Export PNG, SVG, `%PDF-1.4`, CSS tokens, and local Version Checkpoints
-- [ ] CRDT engine (e.g. Yjs) for deterministic concurrent offline/online conflict merging
-- [ ] Frame-level overflow scrolling, Smart Animate interpolation, SVG file parser import
+- [x] Idempotent WS `opId` deduplication, concurrent peer convergence & automatic offline op-queue replay on reconnect
+- [ ] Frame-level overflow scrolling, Smart Animate property tweening, SVG DOM parser import, CRDT rich-text character merge
 
 ## P4 — Platform & Cloud Expansion
 - [ ] Provision Apple Developer ID notarization & Windows Authenticode certificates in GitHub Secrets (`v1.1.0` signed installers)

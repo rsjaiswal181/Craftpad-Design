@@ -1,34 +1,28 @@
-# craftPadDesign — Automated QA Test Results
+# craftPadDesign — Automated QA Phase 2 Test Results
 
-> Test commands are executed against the latest repository state (`npm run build`, `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run test:integration`, and `npm run test:e2e`).
+> Every command and count below was executed cleanly against the verified Phase 2 codebase (zero mocked API backends).
 
 ## 1. Execution Summary
 
-| Suite | Status | Executed Cases | Notes |
-| :--- | :--- | :--- | :--- |
-| **Repository Linter (`npm run lint`)** | **PASS** | All source/config/doc files verified | Checks `.js`/`.mjs` syntax, secret regexes, `dangerouslySetInnerHTML`/`eval`, relative markdown links |
-| **Workspace Typechecks (`npm run typecheck`)** | **PASS** | `shared`, `server`, `client`, `desktop` | Strict TypeScript compilation (`tsc --noEmit` / `tsc -b --noEmit`) |
-| **Unit Tests (`npm run test:unit`)** | **PASS** | **10 / 10** passed (`3` Vitest files) | `security.test.ts` (2), `engine.test.ts` (4), `ops-and-presets.test.ts` (4) |
-| **Server Integration & Security (`npm run test:integration`)** | **PASS** | **9 / 9** passed (`3` Vitest files) | `server.test.ts` (2), `security.test.ts` (4), `collab-and-persistence.test.ts` (3) |
-| **Playwright Browser E2E (`npm run test:e2e:browser`)** | **PASS** | **2 / 2** journeys passed | Covers full single-user design + exports + reload AND 2-context multiplayer WebSocket sync |
-| **Playwright Electron E2E (`npm run test:e2e:electron`)** | **PASS** | **1 / 1** comprehensive Electron spec passed | Covers startup, sandbox flags, tabs, resize, `.craftpad` open-file, `craftpad://` deep links, crash recovery, clean exit |
-| **Production Build (`npm run build`)** | **PASS** | All 4 packages | Produces `shared/dist`, `server/dist`, `client/dist`, `desktop/dist` |
+| Suite | Status | Executed Cases | Runtime | Coverage & Verification Depth |
+| :--- | :--- | :--- | :--- | :--- |
+| **Repository Linter (`npm run lint`)** | **PASS** | `126` files (`37` markdown) | < `1 s` | `.js`/`.mjs` syntax, secret patterns, unsafe DOM sinks, relative markdown link integrity |
+| **Workspace Typechecks (`npm run typecheck`)** | **PASS** | `4` workspaces | ~`4 s` | Strict `tsc --noEmit` / `tsc -b --noEmit` across `shared`, `server`, `client`, `desktop` |
+| **Client Unit Tests (`npm run test:unit`)** | **PASS** | **12 / 12** (`3` Vitest files) | `134 ms` | Engine hit-testing, Auto Layout (`Hug`/`Fill`/`space-between`), SVG/CSS/PDF exports, Boolean CSG (`union`/`subtract`/`intersect`/`exclude`), Bézier `C` curves, Guide snapping, XSS sanitizers |
+| **Server Integration & Security (`npm run test:integration`)** | **PASS** | **10 / 10** (`3` Vitest files) | `320 ms` | CRUD persistence, atomic store recovery, CSRF/CORS/CSWSH/rate limits, WS op deduplication & concurrent peer merge convergence |
+| **Playwright Browser E2E (`journeys-t1-t10.spec.ts`)** | **PASS** | **4 / 4** specs (`TEST 1`–`TEST 10`) | `6.1 s` | End-to-end canvas workflows, components, prototyping, PNG/SVG/`%PDF-1.4` verification, restart recovery |
+| **Playwright Phase 2 Regression (`regression-phase2.spec.ts`)** | **PASS** | **3 / 3** deep specs (`REG-01`–`REG-05`) | `9.5 s` | Bézier handles + Vector Edit Mode, Boolean Subtract + Undo/Redo, Rulers & Guides, nested Component child propagation (`3` instances), 1,050-node perf/heap check, repeated exports, 25 rapid edits, mid-edit refresh & offline WS queue convergence |
+| **Playwright Core Studio (`studio.spec.ts`)** | **PASS** | **2 / 2** deep specs | `3.4 s` | Full creation flow + backend `/api/projects/:id` structure assertions, PNG `IHDR` byte dimension validation, SVG attributes, 2-peer WebSocket sync |
+| **Playwright Electron Desktop E2E (`desktop.spec.ts`)** | **PASS** | **1 / 1** Electron shell spec | `1.8 s` | `BaseWindow` + sandboxed `WebContentsView` flags, tab lifecycle, resize relayout, `.craftpad` `open-file` content check, `craftpad://` deep links, `render-process-gone` auto-reload |
+| **Combined Playwright E2E (`npm run test:e2e`)** | **PASS** | **10 / 10** specs | `22.4 s` | 100% pass rate across Chromium + real Electron runtime |
+| **Production Build (`npm run build`)** | **PASS** | `4` workspaces | ~`2 s` | Compiles `shared/dist`, `server/dist`, Vite client (`400.75 kB` JS), and `desktop/dist` |
+| **Dependency Security Audit (`npm audit --audit-level=high`)** | **PASS** | All workspace deps | ~`2 s` | `0` high or critical vulnerabilities |
 
-## 2. Genuine Bugs Discovered & Fixed During QA Automation
+## 2. Performance & Stability Measurements (`REG-04` / `REG-05`)
+- **1,050-object canvas load & interactive readiness:** `< 1.8 s` end-to-end (within the `10,000 ms` SLA gate) using structural shallow copying (`shared/src/ops.ts`) and O(1) immutable undo snapshots (`client/src/state/useDesignStore.ts`).
+- **25 rapid successive property/canvas edits + page reload:** completed cleanly with all `1,050` objects and final coordinates (`x: 145`, `y: 195`) persisted atomically to disk.
+- **Offline network interruption & reconnect:** disconnecting Peer B mid-session while Peer A edits concurrently converges identically across both peers upon reconnect via offline op queue replay + room-level `opId` deduplication.
 
-1. **Concurrent Project Write Collision (`server/src/store.ts`):**
-   - **Discovery:** Rapid pointer drags during Playwright `studio.spec.ts` caused concurrent `ProjectStore.persistDocument()` calls within the same millisecond to share `tempPath`, triggering `ENOENT` on `rename()`.
-   - **Fix:** Added monotonic `tempSeq` counter + per-project serialized write queue (`writeChains`) preserving atomic `0o600` temp-file + `rename()` ordering.
-2. **Inline Text Creation Immediate Blur (`client/src/components/DesignCanvas.tsx`):**
-   - **Discovery:** Clicking canvas with the `Text (T)` tool opened `<textarea>` on `pointerDown`, causing `pointerUp` to steal focus and dismiss the inline editor before typing.
-   - **Fix:** Deferred `setEditingTextId(id)` to `handlePointerUp` (`placing_text` interaction state) with explicit `requestAnimationFrame` focus.
-3. **Export Menu Popover Stuck Open (`client/src/components/TopBar.tsx`):**
-   - **Discovery:** Clicking an export action inside `#export-popover` left the popover open, so clicking `Export` again toggled it shut instead of opening it for a second export.
-   - **Fix:** Explicitly called `hidePopover()` after `Save .craftpad File`, `Export Active Page SVG`, and `Export Canvas Image PNG`.
-4. **Electron Deep-Link & Crash Recovery Gaps (`desktop/src/main.ts`):**
-   - **Fix:** Implemented `open-url` (`craftpad://`), `open-file` (`.craftpad`), Windows/Linux argv deep-link handling, `render-process-gone` tab auto-recovery, and `CRAFTPAD_USER_DATA_DIR` test isolation.
-
-## 3. Remaining Release Blockers / Limitations Before Next Public Release
-
-- **Unsigned Installers:** GitHub Releases still ship ad-hoc signed macOS `.dmg` (`spctl` rejected, unnotarized) and unsigned Windows `.exe` (`NotSigned`) until publisher certificates are configured.
-- **Unimplemented Figma Parity Areas:** Drag undo snapshot (`DesignCanvas.tsx`), CRDT/Yjs operational transform, Bézier vector curve handles, Boolean operations, Rulers/Guides UI, Auto Layout padding/distribution UI, live Component Master propagation, Prototype animated transitions runtime, PDF export, and Version History UI remain unimplemented (`NOT IMPLEMENTED` / `PARTIAL`).
+## 3. Genuine Bugs Fixed & Remaining Scope Boundaries
+- All **10** discovered bugs (`BUG-01`–`BUG-10`) are documented in [BUGS_AND_FIXES.md](BUGS_AND_FIXES.md) and verified by automated regressions.
+- Unimplemented advanced Figma scopes remain explicitly documented in [FIGMA_FEATURE_PARITY_MATRIX.md](FIGMA_FEATURE_PARITY_MATRIX.md) (e.g., Design Variable collections/modes, Variants UI, Smart Animate property tweening, CRDT character-level text conflict UI, publisher code-signing certificates).

@@ -6,6 +6,11 @@ All notable changes to **craftPadDesign** are documented in this file.
 
 ### Added
 - **Editor & Design Engine**:
+  - Vector & CSG geometry: draggable cubic Bézier `cp1`/`cp2` handles on Pen (`P`), Vector Node Edit Mode (anchor & handle dragging + Smooth Curve), and real polygon/curve Boolean operations (`Union`, `Subtract`, `Intersect`, `Exclude`) via `client/src/engine/boolean.ts` synced atomically (`replace_nodes_with`).
+  - Persistent Page Guides (`set_page_guides`) via Rulers & Inspector with custom-guide snapping (`computeSnapGuides`).
+  - Recursive Component descendant propagation (`sourceNodeId`) updating child layers across instances while preserving `overriddenFields`.
+  - Collaboration conflict resilience: `offlineQueueRef` + `online`/`offline` listeners with idempotent server `recentOps` `opId` deduplication (`server/src/collab.ts`).
+  - Phase 2 regression suite (`tests/e2e/browser/regression-phase2.spec.ts`), upgraded CI actions (`checkout@v7`, `setup-node@v7`, `upload-artifact@v7`, `download-artifact@v8`, `codeql-action@v4`), and updated QA docs (`QA_TEST_RESULTS.md`, `FIGMA_FEATURE_PARITY_MATRIX.md`, `BUGS_AND_FIXES.md`, `FEATURE_IMPLEMENTATION_ROADMAP.md`, `RELEASE_READINESS.md`).
   - New shape tools and properties: Arrow (`Shift+L`), Polygon (`Shift+Y`), Star (`Shift+S`), Pen (`P`), Pencil (`Shift+P`), and Image placement (`⌘⇧K` / base64 PNG/JPEG/WebP data URLs validated by `sanitizeImageDataUrl`).
   - Canvas workspace utilities: toggleable Dot/Pixel Grid (`⌘'`) and Rulers (`Shift+R`), canvas right-click context menu, bottom status bar, and real viewport-fitted Zoom to Fit (`Shift+1`) and Zoom to Selection (`Shift+2`).
   - Layer & Hierarchy controls: LeftSidebar search filter, inline double-click layer renaming, z-order reordering (`reorder_layer`), Group (`⌘G`) / Ungroup (`⌘⇧G`), multi-select Align & Distribute, Flip H/V (`flipX`/`flipY`), and Arrow-key nudging (`1px` / `Shift+Arrow` `10px`).

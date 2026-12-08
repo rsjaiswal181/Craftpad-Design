@@ -55,6 +55,10 @@ export interface ShadowEffect {
 export interface PathPoint {
   x: number;
   y: number;
+  cp1x?: number;
+  cp1y?: number;
+  cp2x?: number;
+  cp2y?: number;
 }
 
 export interface PrototypeInteraction {
@@ -111,12 +115,21 @@ export interface DesignNode {
   textDecoration?: 'none' | 'underline' | 'line-through';
   // Path properties
   points?: PathPoint[];
+  contours?: PathPoint[][];
+  fillRule?: 'nonzero' | 'evenodd';
   closed?: boolean;
   // Component / Instance properties
   componentId?: string;
+  sourceNodeId?: string;
   overriddenFields?: string[];
   // Prototype interactions
   interactions?: PrototypeInteraction[];
+}
+
+export interface DesignGuide {
+  id: string;
+  orientation: 'horizontal' | 'vertical';
+  position: number;
 }
 
 export interface DesignPage {
@@ -124,6 +137,7 @@ export interface DesignPage {
   name: string;
   rootIds: string[];
   backgroundColor: string;
+  guides?: DesignGuide[];
 }
 
 export interface ComponentDef {
@@ -223,6 +237,17 @@ export type DesignOperation =
       type: 'rename_page';
       pageId: string;
       name: string;
+    }
+  | {
+      type: 'set_page_guides';
+      pageId: string;
+      guides: DesignGuide[];
+    }
+  | {
+      type: 'replace_nodes_with';
+      pageId: string;
+      removeIds: string[];
+      node: DesignNode;
     }
   | {
       type: 'create_component';

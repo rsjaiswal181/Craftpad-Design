@@ -8,6 +8,7 @@ import {
   validateDesignOperation,
 } from '@craftpad/shared';
 import { buildPdfFromJpeg, exportNodeToCss, exportPageToSvg } from '../export.js';
+import { booleanCombineNodes } from '../boolean.js';
 import {
   computeAutoLayoutPatches,
   computeSnapGuides,
@@ -356,5 +357,135 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
     const pdfHeader = new TextDecoder().decode(pdfBytes.subarray(0, 8));
     expect(pdfHeader).toBe('%PDF-1.4');
     expect(new TextDecoder().decode(pdfBytes.subarray(pdfBytes.length - 6))).toContain('%%EOF');
+  });
+
+  it('performs Boolean Union/Subtract/Intersect/Exclude, Bézier SVG curves & Guide snapping', () => {
+    let doc = createEmptyDocument('doc_bool', 'BooleanBezierGuides');
+    const pageId = doc.activePageId;
+
+    const makeRect = (id: string, x: number, y: number, w: number, h: number) => ({
+      id,
+      type: 'rect' as const,
+      name: id,
+      parentId: null,
+      x,
+      y,
+      width: w,
+      height: h,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      fills: [{ type: 'solid' as const, color: '#6366f1', opacity: 1, visible: true }],
+      strokes: [],
+      effects: [],
+    });
+
+    doc = applyOperation(doc, { type: 'add_node', pageId, node: makeRect('rA', 0, 0, 100, 100) });
+    doc = applyOperation(doc, { type: 'add_node', pageId, node: makeRect('rB', 50, 50, 100, 100) });
+    doc = applyOperation(doc, { type: 'add_node', pageId, node: makeRect('rHole', 25, 25, 40, 40) });
+
+    const unionRes = booleanCombineNodes(doc.nodes, ['rA', 'rB'], 'union');
+    expect(unionRes).not.toBeNull();
+    expect(unionRes?.x).toBe(0);
+    expect(unionRes?.y).toBe(0);
+    expect(unionRes?.width).toBe(150);
+    expect(unionRes?.height).toBe(150);
+    expect(unionRes?.contours.length).toBe(1);
+
+    const intersectRes = booleanCombineNodes(doc.nodes, ['rA', 'rB'], 'intersect');
+    expect(intersectRes?.x).toBe(50);
+    expect(intersectRes?.y).toBe(50);
+    expect(intersectRes?.width).toBe(50);
+    expect(intersectRes?.height).toBe(50);
+
+    // Subtracting a strictly interior hole yields 2 evenodd contours cleanly
+    const holeSub = booleanCombineNodes(doc.nodes, ['rA', 'rHole'], 'subtract');
+    expect(holeSub?.contours.length).toBe(2);
+    expect(holeSub?.fillRule).toBe('evenodd');
+
+    const excludeRes = booleanCombineNodes(doc.nodes, ['rA', 'rB'], 'exclude');
+    expect(excludeRes?.contours.length).toBe(2);
+
+    // Replace nodes atomically via replace_nodes_with
+    doc = applyOperation(doc, {
+      type: 'replace_nodes_with',
+      pageId,
+      removeIds: ['rA', 'rHole'],
+      node: {
+        id: 'bool_donut',
+        type: 'path',
+        name: 'Subtract',
+        parentId: null,
+        x: holeSub!.x,
+        y: holeSub!.y,
+        width: holeSub!.width,
+        height: holeSub!.height,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [{ type: 'solid', color: '#ef4444', opacity: 1, visible: true }],
+        strokes: [],
+        effects: [],
+        points: [
+          { x: 0, y: 0, cp2x: 40, cp2y: -20 },
+          { x: 100, y: 0, cp1x: 60, cp1y: 20 },
+        ],
+        contours: holeSub!.contours,
+        fillRule: 'evenodd',
+        closed: true,
+      },
+    });
+    expect(doc.nodes['rA']).toBeUndefined();
+    expect(doc.nodes['rHole']).toBeUndefined();
+    expect(doc.nodes['bool_donut']?.fillRule).toBe('evenodd');
+
+    // Verify Bézier curve path SVG C commands
+    doc = applyOperation(doc, {
+      type: 'add_node',
+      pageId,
+      node: {
+        id: 'curve_1',
+        type: 'path',
+        name: 'BezierCurve',
+        parentId: null,
+        x: 10,
+        y: 10,
+        width: 120,
+        height: 80,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [],
+        strokes: [{ color: '#38bdf8', width: 2, opacity: 1, visible: true }],
+        effects: [],
+        points: [
+          { x: 0, y: 40, cp2x: 40, cp2y: -10 },
+          { x: 120, y: 40, cp1x: 80, cp1y: 90 },
+        ],
+        closed: false,
+      },
+    });
+    const svg = exportPageToSvg(doc, pageId);
+    expect(svg).toContain('fill-rule="evenodd"');
+    expect(svg).toContain('C 50 0 90 100 130 50');
+
+    // Persistent page guides + snapping
+    doc = applyOperation(doc, {
+      type: 'set_page_guides',
+      pageId,
+      guides: [{ id: 'g1', orientation: 'vertical', position: 300 }],
+    });
+    expect(doc.pages[0].guides).toEqual([{ id: 'g1', orientation: 'vertical', position: 300 }]);
+    const snapped = computeSnapGuides(
+      { x: 296, y: 40, width: 100, height: 80 },
+      [],
+      6,
+      doc.pages[0].guides,
+    );
+    expect(snapped.dx).toBe(4);
+    expect(snapped.guides.some((g) => g.orientation === 'vertical' && g.position === 300)).toBe(true);
   });
 });

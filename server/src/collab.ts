@@ -34,6 +34,7 @@ const MAX_WS_MSGS_PER_SEC = 120;
 export class CollaborationHub {
   private readonly wss: WebSocketServer;
   private readonly rooms = new Map<string, Map<string, RoomClient>>();
+  private readonly recentOps = new Map<string, Set<string>>();
   private readonly store: ProjectStore;
   private readonly sessions: SessionManager;
   private readonly getPort: () => number;
@@ -200,6 +201,31 @@ export class CollaborationHub {
         const validated = validateDesignOperation(message.op);
         if (!validated.ok) return;
 
+        // Idempotent op deduplication on reconnect queue replay
+        let seen = this.recentOps.get(activeClient.projectId);
+        if (!seen) {
+          seen = new Set<string>();
+          this.recentOps.set(activeClient.projectId, seen);
+        }
+        if (seen.has(message.opId)) {
+          const cur = await this.store.getProject(activeClient.projectId);
+          if (cur) {
+            this.send(socket, {
+              type: 'op_applied',
+              opId: message.opId,
+              authorId: activeClient.clientId,
+              version: cur.version,
+              op: validated.op,
+            });
+          }
+          return;
+        }
+        seen.add(message.opId);
+        if (seen.size > 500) {
+          const first = seen.values().next().value;
+          if (first) seen.delete(first);
+        }
+
         const updated = await this.store.applyOp(activeClient.projectId, validated.op);
         if (!updated) return;
 
@@ -258,6 +284,7 @@ export class CollaborationHub {
     room.delete(client.clientId);
     if (room.size === 0) {
       this.rooms.delete(client.projectId);
+      this.recentOps.delete(client.projectId);
     } else {
       this.broadcastPresence(client.projectId);
     }

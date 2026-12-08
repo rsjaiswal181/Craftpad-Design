@@ -3,6 +3,7 @@ import type {
   DesignDocument,
   DesignNode,
   Paint,
+  PathPoint,
 } from '@craftpad/shared';
 import {
   getAbsoluteBounds,
@@ -28,7 +29,8 @@ export interface RenderOptions {
   mode: 'design' | 'prototype' | 'inspect';
   snapGuides: SnapGuide[];
   marqueeBox: WorldBox | null;
-  draftPathPoints: Array<{ x: number; y: number }>;
+  draftPathPoints: PathPoint[];
+  editingPathNodeId?: string | null;
   peers: CollaboratorPresence[];
 }
 
@@ -115,6 +117,58 @@ function createFillStyle(
   return grad;
 }
 
+function tracePathPoints(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  pts: PathPoint[],
+  closed?: boolean,
+): void {
+  if (pts.length === 0) return;
+  ctx.moveTo(x + pts[0].x, y + pts[0].y);
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    if (
+      prev.cp2x !== undefined ||
+      prev.cp2y !== undefined ||
+      curr.cp1x !== undefined ||
+      curr.cp1y !== undefined
+    ) {
+      ctx.bezierCurveTo(
+        x + (prev.cp2x ?? prev.x),
+        y + (prev.cp2y ?? prev.y),
+        x + (curr.cp1x ?? curr.x),
+        y + (curr.cp1y ?? curr.y),
+        x + curr.x,
+        y + curr.y,
+      );
+    } else {
+      ctx.lineTo(x + curr.x, y + curr.y);
+    }
+  }
+  if (closed) {
+    const last = pts[pts.length - 1];
+    const first = pts[0];
+    if (
+      last.cp2x !== undefined ||
+      last.cp2y !== undefined ||
+      first.cp1x !== undefined ||
+      first.cp1y !== undefined
+    ) {
+      ctx.bezierCurveTo(
+        x + (last.cp2x ?? last.x),
+        y + (last.cp2y ?? last.y),
+        x + (first.cp1x ?? first.x),
+        y + (first.cp1y ?? first.y),
+        x + first.x,
+        y + first.y,
+      );
+    }
+    ctx.closePath();
+  }
+}
+
 function traceShapePath(
   ctx: CanvasRenderingContext2D,
   node: DesignNode,
@@ -155,12 +209,12 @@ function traceShapePath(
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.closePath();
-  } else if (node.type === 'path' && node.points && node.points.length > 0) {
-    ctx.moveTo(x + node.points[0].x, y + node.points[0].y);
-    for (let i = 1; i < node.points.length; i++) {
-      ctx.lineTo(x + node.points[i].x, y + node.points[i].y);
+  } else if (node.type === 'path' && node.contours && node.contours.length > 0) {
+    for (const contour of node.contours) {
+      tracePathPoints(ctx, x, y, contour, true);
     }
-    if (node.closed) ctx.closePath();
+  } else if (node.type === 'path' && node.points && node.points.length > 0) {
+    tracePathPoints(ctx, x, y, node.points, node.closed);
   } else if (r > 0) {
     ctx.roundRect(x, y, node.width, node.height, r);
   } else {
@@ -303,7 +357,7 @@ function renderNode(
       traceShapePath(ctx, node, absX, absY);
       ctx.fillStyle = createFillStyle(ctx, fill, absX, absY, node.width, node.height);
       if (node.type !== 'line' && node.type !== 'arrow') {
-        ctx.fill();
+        ctx.fill(node.fillRule ?? 'nonzero');
       }
       ctx.restore();
     }
@@ -477,6 +531,70 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
     }
   }
 
+  // User Rulers & Persistent Canvas Guides
+  if (page?.guides) {
+    for (const guide of page.guides) {
+      ctx.save();
+      ctx.strokeStyle = '#06b6d4';
+      ctx.lineWidth = 1 / zoom;
+      ctx.setLineDash([5 / zoom, 3 / zoom]);
+      ctx.beginPath();
+      if (guide.orientation === 'vertical') {
+        ctx.moveTo(guide.position, (-pan.y) / zoom - 100);
+        ctx.lineTo(guide.position, (height - pan.y) / zoom + 100);
+      } else {
+        ctx.moveTo((-pan.x) / zoom - 100, guide.position);
+        ctx.lineTo((width - pan.x) / zoom + 100, guide.position);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Vector node editing handles (anchors & Bézier cp1/cp2 control handles)
+  if (opts.editingPathNodeId) {
+    const pNode = doc.nodes[opts.editingPathNodeId];
+    const pb = pNode ? getAbsoluteBounds(doc.nodes, pNode.id) : null;
+    if (pNode && pb && pNode.points) {
+      ctx.save();
+      const ox = pb.x;
+      const oy = pb.y;
+      const r = 4.5 / zoom;
+      for (const pt of pNode.points) {
+        if (pt.cp1x !== undefined && pt.cp1y !== undefined) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1 / zoom;
+          ctx.beginPath();
+          ctx.moveTo(ox + pt.x, oy + pt.y);
+          ctx.lineTo(ox + pt.cp1x, oy + pt.cp1y);
+          ctx.stroke();
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(ox + pt.cp1x, oy + pt.cp1y, r * 0.85, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (pt.cp2x !== undefined && pt.cp2y !== undefined) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1 / zoom;
+          ctx.beginPath();
+          ctx.moveTo(ox + pt.x, oy + pt.y);
+          ctx.lineTo(ox + pt.cp2x, oy + pt.cp2y);
+          ctx.stroke();
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(ox + pt.cp2x, oy + pt.cp2y, r * 0.85, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#6366f1';
+        ctx.lineWidth = 1.5 / zoom;
+        ctx.fillRect(ox + pt.x - r, oy + pt.y - r, r * 2, r * 2);
+        ctx.strokeRect(ox + pt.x - r, oy + pt.y - r, r * 2, r * 2);
+      }
+      ctx.restore();
+    }
+  }
+
   // Smart snap guides
   for (const guide of opts.snapGuides) {
     ctx.save();
@@ -516,7 +634,7 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
     ctx.restore();
   }
 
-  // Draft Pen Path
+  // Draft Pen Path (supports Bézier control handles)
   if (opts.draftPathPoints.length > 0) {
     ctx.save();
     ctx.strokeStyle = '#38bdf8';
@@ -524,10 +642,53 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
     ctx.beginPath();
     ctx.moveTo(opts.draftPathPoints[0].x, opts.draftPathPoints[0].y);
     for (let i = 1; i < opts.draftPathPoints.length; i++) {
-      ctx.lineTo(opts.draftPathPoints[i].x, opts.draftPathPoints[i].y);
+      const prev = opts.draftPathPoints[i - 1];
+      const curr = opts.draftPathPoints[i];
+      if (
+        prev.cp2x !== undefined ||
+        prev.cp2y !== undefined ||
+        curr.cp1x !== undefined ||
+        curr.cp1y !== undefined
+      ) {
+        ctx.bezierCurveTo(
+          prev.cp2x ?? prev.x,
+          prev.cp2y ?? prev.y,
+          curr.cp1x ?? curr.x,
+          curr.cp1y ?? curr.y,
+          curr.x,
+          curr.y,
+        );
+      } else {
+        ctx.lineTo(curr.x, curr.y);
+      }
     }
     ctx.stroke();
     for (const pt of opts.draftPathPoints) {
+      if (pt.cp1x !== undefined && pt.cp1y !== undefined) {
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1 / zoom;
+        ctx.beginPath();
+        ctx.moveTo(pt.x, pt.y);
+        ctx.lineTo(pt.cp1x, pt.cp1y);
+        ctx.stroke();
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(pt.cp1x, pt.cp1y, 3 / zoom, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (pt.cp2x !== undefined && pt.cp2y !== undefined) {
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1 / zoom;
+        ctx.beginPath();
+        ctx.moveTo(pt.x, pt.y);
+        ctx.lineTo(pt.cp2x, pt.cp2y);
+        ctx.stroke();
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(pt.cp2x, pt.cp2y, 3 / zoom, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#38bdf8';
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 4 / zoom, 0, Math.PI * 2);

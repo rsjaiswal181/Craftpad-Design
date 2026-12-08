@@ -6,6 +6,7 @@ import {
   type DesignDocument,
   type DesignNode,
   type DesignOperation,
+  type PathPoint,
 } from '@craftpad/shared';
 import {
   computeSnapGuides,
@@ -30,6 +31,9 @@ interface DesignCanvasProps {
   theme?: 'dark' | 'light';
   showGrid?: boolean;
   showRulers?: boolean;
+  editingPathNodeId?: string | null;
+  setEditingPathNodeId?: (id: string | null) => void;
+  onAddGuide?: (orientation: 'horizontal' | 'vertical', position: number) => void;
   zoom: number;
   setZoom: (z: number | ((prev: number) => number)) => void;
   pan: { x: number; y: number };
@@ -69,7 +73,17 @@ type InteractionState =
     }
   | { kind: 'marquee'; startWx: number; startWy: number; currentWx: number; currentWy: number }
   | { kind: 'creating'; nodeId: string; startWx: number; startWy: number }
-  | { kind: 'drawing_pencil'; points: Array<{ x: number; y: number }> }
+  | { kind: 'pen_handle'; pointIndex: number }
+  | {
+      kind: 'edit_vertex';
+      nodeId: string;
+      pointIndex: number;
+      target: 'anchor' | 'cp1' | 'cp2';
+      startWx: number;
+      startWy: number;
+      origPoint: PathPoint;
+    }
+  | { kind: 'drawing_pencil'; points: PathPoint[] }
   | { kind: 'placing_text'; nodeId: string };
 
 export function DesignCanvas(props: DesignCanvasProps) {
@@ -83,6 +97,9 @@ export function DesignCanvas(props: DesignCanvasProps) {
     theme,
     showGrid,
     showRulers,
+    editingPathNodeId,
+    setEditingPathNodeId,
+    onAddGuide,
     zoom,
     setZoom,
     pan,
@@ -107,7 +124,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const [marqueeBox, setMarqueeBox] = useState<WorldBox | null>(null);
-  const [draftPathPoints, setDraftPathPoints] = useState<Array<{ x: number; y: number }>>([]);
+  const [draftPathPoints, setDraftPathPoints] = useState<PathPoint[]>([]);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [draftCommentPos, setDraftCommentPos] = useState<{ x: number; y: number } | null>(null);
   const [draftCommentText, setDraftCommentText] = useState('');
@@ -135,6 +152,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
         setDraftCommentPos(null);
         setActiveComment(null);
         setEditingTextId(null);
+        setEditingPathNodeId?.(null);
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -148,15 +166,21 @@ export function DesignCanvas(props: DesignCanvasProps) {
     };
   });
 
-  const finishDraftPath = () => {
+  const finishDraftPath = (closePath = false) => {
     if (draftPathPoints.length < 2) {
       setDraftPathPoints([]);
       return;
     }
-    const minX = Math.min(...draftPathPoints.map((p) => p.x));
-    const minY = Math.min(...draftPathPoints.map((p) => p.y));
-    const maxX = Math.max(...draftPathPoints.map((p) => p.x));
-    const maxY = Math.max(...draftPathPoints.map((p) => p.y));
+    const allX = draftPathPoints.flatMap((p) =>
+      [p.x, p.cp1x, p.cp2x].filter((v): v is number => typeof v === 'number'),
+    );
+    const allY = draftPathPoints.flatMap((p) =>
+      [p.y, p.cp1y, p.cp2y].filter((v): v is number => typeof v === 'number'),
+    );
+    const minX = Math.min(...allX);
+    const minY = Math.min(...allY);
+    const maxX = Math.max(...allX);
+    const maxY = Math.max(...allY);
     const id = createId('path');
     onSendOp({
       type: 'add_node',
@@ -174,11 +198,20 @@ export function DesignCanvas(props: DesignCanvasProps) {
         opacity: 1,
         visible: true,
         locked: false,
-        fills: [],
+        fills: closePath ? [{ type: 'solid', color: '#6366f1', opacity: 1, visible: true }] : [],
         strokes: [{ color: '#38bdf8', width: 3, opacity: 1, visible: true }],
         effects: [],
-        points: draftPathPoints.map((p) => ({ x: p.x - minX, y: p.y - minY })),
-        closed: false,
+        points: draftPathPoints.map((p) => ({
+          x: p.x - minX,
+          y: p.y - minY,
+          ...(p.cp1x !== undefined && p.cp1y !== undefined
+            ? { cp1x: p.cp1x - minX, cp1y: p.cp1y - minY }
+            : {}),
+          ...(p.cp2x !== undefined && p.cp2y !== undefined
+            ? { cp2x: p.cp2x - minX, cp2y: p.cp2y - minY }
+            : {}),
+        })),
+        closed: closePath,
       },
     });
     setDraftPathPoints([]);
@@ -222,6 +255,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
         snapGuides,
         marqueeBox,
         draftPathPoints,
+        editingPathNodeId,
         peers,
       });
     };
@@ -240,6 +274,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
     theme,
     showGrid,
     showRulers,
+    editingPathNodeId,
     snapGuides,
     marqueeBox,
     draftPathPoints,
@@ -286,8 +321,28 @@ export function DesignCanvas(props: DesignCanvasProps) {
       return;
     }
 
+    if (showRulers && onAddGuide) {
+      if (sy <= 20 && sx > 20) {
+        onAddGuide('horizontal', wy);
+        return;
+      }
+      if (sx <= 20 && sy > 20) {
+        onAddGuide('vertical', wx);
+        return;
+      }
+    }
+
     if (tool === 'path') {
+      if (
+        draftPathPoints.length >= 3 &&
+        Math.hypot(wx - draftPathPoints[0].x, wy - draftPathPoints[0].y) <= 10 / zoom
+      ) {
+        finishDraftPath(true);
+        return;
+      }
+      const nextIndex = draftPathPoints.length;
       setDraftPathPoints((prev) => [...prev, { x: Math.round(wx), y: Math.round(wy) }]);
+      interactionRef.current = { kind: 'pen_handle', pointIndex: nextIndex };
       return;
     }
 
@@ -404,6 +459,69 @@ export function DesignCanvas(props: DesignCanvasProps) {
       };
       onSelect([id]);
       return;
+    }
+
+    // Vector vertex / Bézier handle editing mode
+    if (editingPathNodeId && doc.nodes[editingPathNodeId]?.points) {
+      const pNode = doc.nodes[editingPathNodeId];
+      const pb = getAbsoluteBounds(doc.nodes, editingPathNodeId);
+      if (pNode && pb && pNode.points) {
+        const threshold = 9 / zoom;
+        for (let i = 0; i < pNode.points.length; i++) {
+          const pt = pNode.points[i];
+          if (
+            pt.cp1x !== undefined &&
+            pt.cp1y !== undefined &&
+            Math.hypot(wx - (pb.x + pt.cp1x), wy - (pb.y + pt.cp1y)) <= threshold
+          ) {
+            dragStartDocRef.current = doc;
+            didTransformRef.current = false;
+            interactionRef.current = {
+              kind: 'edit_vertex',
+              nodeId: pNode.id,
+              pointIndex: i,
+              target: 'cp1',
+              startWx: wx,
+              startWy: wy,
+              origPoint: { ...pt },
+            };
+            return;
+          }
+          if (
+            pt.cp2x !== undefined &&
+            pt.cp2y !== undefined &&
+            Math.hypot(wx - (pb.x + pt.cp2x), wy - (pb.y + pt.cp2y)) <= threshold
+          ) {
+            dragStartDocRef.current = doc;
+            didTransformRef.current = false;
+            interactionRef.current = {
+              kind: 'edit_vertex',
+              nodeId: pNode.id,
+              pointIndex: i,
+              target: 'cp2',
+              startWx: wx,
+              startWy: wy,
+              origPoint: { ...pt },
+            };
+            return;
+          }
+          if (Math.hypot(wx - (pb.x + pt.x), wy - (pb.y + pt.y)) <= threshold) {
+            dragStartDocRef.current = doc;
+            didTransformRef.current = false;
+            interactionRef.current = {
+              kind: 'edit_vertex',
+              nodeId: pNode.id,
+              pointIndex: i,
+              target: 'anchor',
+              startWx: wx,
+              startWy: wy,
+              origPoint: { ...pt },
+            };
+            return;
+          }
+        }
+      }
+      setEditingPathNodeId?.(null);
     }
 
     // Select tool: check resize handles on single selected node
@@ -558,7 +676,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
           .map((id) => getAbsoluteBounds(doc.nodes, id))
           .filter((b): b is WorldBox => Boolean(b));
 
-        const snapped = computeSnapGuides(movingBox, siblings, 6 / zoom);
+        const snapped = computeSnapGuides(movingBox, siblings, 6 / zoom, page?.guides ?? []);
         dx += snapped.dx;
         dy += snapped.dy;
         setSnapGuides(snapped.guides);
@@ -625,6 +743,54 @@ export function DesignCanvas(props: DesignCanvasProps) {
       return;
     }
 
+    if (state.kind === 'pen_handle') {
+      setDraftPathPoints((prev) =>
+        prev.map((pt, idx) => {
+          if (idx !== state.pointIndex) return pt;
+          if (Math.hypot(wx - pt.x, wy - pt.y) < 4 / zoom) return pt;
+          return {
+            ...pt,
+            cp2x: Math.round(wx),
+            cp2y: Math.round(wy),
+            cp1x: Math.round(2 * pt.x - wx),
+            cp1y: Math.round(2 * pt.y - wy),
+          };
+        }),
+      );
+      return;
+    }
+
+    if (state.kind === 'edit_vertex') {
+      const pNode = doc.nodes[state.nodeId];
+      if (!pNode?.points) return;
+      didTransformRef.current = true;
+      const dx = Math.round(wx - state.startWx);
+      const dy = Math.round(wy - state.startWy);
+      const nextPoints = pNode.points.map((pt, idx) => {
+        if (idx !== state.pointIndex) return pt;
+        const orig = state.origPoint;
+        if (state.target === 'cp1') {
+          return { ...pt, cp1x: (orig.cp1x ?? orig.x) + dx, cp1y: (orig.cp1y ?? orig.y) + dy };
+        }
+        if (state.target === 'cp2') {
+          return { ...pt, cp2x: (orig.cp2x ?? orig.x) + dx, cp2y: (orig.cp2y ?? orig.y) + dy };
+        }
+        return {
+          ...pt,
+          x: orig.x + dx,
+          y: orig.y + dy,
+          ...(orig.cp1x !== undefined && orig.cp1y !== undefined
+            ? { cp1x: orig.cp1x + dx, cp1y: orig.cp1y + dy }
+            : {}),
+          ...(orig.cp2x !== undefined && orig.cp2y !== undefined
+            ? { cp2x: orig.cp2x + dx, cp2y: orig.cp2y + dy }
+            : {}),
+        };
+      });
+      onUpdateNode(pNode.id, { points: nextPoints }, false);
+      return;
+    }
+
     if (state.kind === 'drawing_pencil') {
       const pt = { x: Math.round(wx), y: Math.round(wy) };
       const last = state.points[state.points.length - 1];
@@ -640,10 +806,17 @@ export function DesignCanvas(props: DesignCanvasProps) {
     interactionRef.current = { kind: 'idle' };
     setSnapGuides([]);
 
-    if ((state.kind === 'moving' || state.kind === 'resizing') && didTransformRef.current && dragStartDocRef.current) {
+    if (
+      (state.kind === 'moving' || state.kind === 'resizing' || state.kind === 'edit_vertex') &&
+      didTransformRef.current &&
+      dragStartDocRef.current
+    ) {
       onPushUndoSnapshot(dragStartDocRef.current);
       dragStartDocRef.current = null;
       didTransformRef.current = false;
+      return;
+    }
+    if (state.kind === 'pen_handle') {
       return;
     }
     dragStartDocRef.current = null;
@@ -725,7 +898,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (tool === 'path') {
-      finishDraftPath();
+      finishDraftPath(false);
       return;
     }
     const rect = e.currentTarget.getBoundingClientRect();
@@ -733,6 +906,8 @@ export function DesignCanvas(props: DesignCanvasProps) {
     const hitId = hitTestPage(doc, doc.activePageId, world.x, world.y);
     if (hitId && doc.nodes[hitId]?.type === 'text') {
       setEditingTextId(hitId);
+    } else if (hitId && doc.nodes[hitId]?.type === 'path') {
+      setEditingPathNodeId?.(hitId);
     }
   };
 
@@ -1088,9 +1263,9 @@ export function DesignCanvas(props: DesignCanvasProps) {
             gap: 10,
           }}
         >
-          <span>Click points to draw path · Double-click or press Enter to finish</span>
+          <span>Drag to curve Bézier handles · Click 1st point to close, double-click or Enter to finish</span>
           {draftPathPoints.length >= 2 && (
-            <button type="button" className="primary-btn" onClick={finishDraftPath}>
+            <button type="button" className="primary-btn" onClick={() => finishDraftPath(false)}>
               Finish Path
             </button>
           )}

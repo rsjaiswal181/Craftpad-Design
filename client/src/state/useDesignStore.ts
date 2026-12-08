@@ -10,6 +10,7 @@ import {
   type DesignOperation,
 } from '@craftpad/shared';
 import { apiFetch } from '../api.js';
+import { booleanCombineNodes, type BooleanOpKind } from '../engine/boolean.js';
 import { computeAutoLayoutPatches, getAbsoluteBounds } from '../engine/geometry.js';
 
 export type ActiveTool =
@@ -61,6 +62,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
   });
   const [showGrid, setShowGrid] = useState(true);
   const [showRulers, setShowRulers] = useState(false);
+  const [editingPathNodeId, setEditingPathNodeId] = useState<string | null>(null);
   const [peers, setPeers] = useState<CollaboratorPresence[]>([]);
   const [wsStatus, setWsStatus] = useState<'disconnected' | 'connecting' | 'connected'>(
     'disconnected',
@@ -84,6 +86,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
   const clientIdRef = useRef<string | null>(null);
   const docRef = useRef<DesignDocument | null>(null);
   const pendingOpIdsRef = useRef<Set<string>>(new Set());
+  const offlineQueueRef = useRef<Array<{ opId: string; baseVersion: number; op: DesignOperation }>>([]);
   const viewportSizeRef = useRef<{ width: number; height: number }>({ width: 960, height: 720 });
   const reconnectAttemptRef = useRef(0);
 
@@ -143,11 +146,21 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
         const msg = JSON.parse(event.data as string) as CollabServerMessage;
         if (msg.type === 'init') {
           clientIdRef.current = msg.clientId;
-          setDoc((prev) => {
-            if (!prev) return msg.document;
-            // Preserve newer local edits if reconnecting after offline work
-            return prev.version > msg.document.version ? prev : msg.document;
-          });
+          const queued = offlineQueueRef.current.splice(0, offlineQueueRef.current.length);
+          let mergedDoc = msg.document;
+          for (const item of queued) {
+            mergedDoc = applyOperation(mergedDoc, item.op);
+            pendingOpIdsRef.current.add(item.opId);
+            const payload: CollabClientMessage = {
+              type: 'op',
+              opId: item.opId,
+              baseVersion: item.baseVersion,
+              op: item.op,
+            };
+            ws.send(JSON.stringify(payload));
+          }
+          docRef.current = mergedDoc;
+          setDoc(mergedDoc);
           setPeers(msg.peers.filter((p) => p.clientId !== msg.clientId));
         } else if (msg.type === 'presence_update') {
           setPeers(msg.peers.filter((p) => p.clientId !== clientIdRef.current));
@@ -178,6 +191,24 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
 
     connectWs();
 
+    const handleOffline = () => {
+      if (disposed) return;
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.close();
+      }
+      setWsStatus('disconnected');
+    };
+    const handleOnline = () => {
+      if (disposed) return;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectAttemptRef.current = 0;
+      if (!wsRef.current || wsRef.current.readyState === WebSocket.CLOSED) {
+        connectWs();
+      }
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+
     // Fallback HTTP fetch in case WS takes a moment
     apiFetch(`/api/projects/${projectId}`)
       .then((r) => (r.ok ? r.json() : null))
@@ -190,6 +221,8 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
 
     return () => {
       disposed = true;
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       wsRef.current?.close();
       wsRef.current = null;
@@ -202,7 +235,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
       if (!current) return;
 
       if (recordHistory) {
-        undoStackRef.current.push(structuredClone(current));
+        undoStackRef.current.push(current);
         if (undoStackRef.current.length > 80) undoStackRef.current.shift();
         redoStackRef.current = [];
         syncHistoryFlags();
@@ -224,6 +257,8 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
         };
         ws.send(JSON.stringify(payload));
       } else {
+        offlineQueueRef.current.push({ opId, baseVersion: current.version, op });
+        if (offlineQueueRef.current.length > 200) offlineQueueRef.current.shift();
         apiFetch(`/api/projects/${current.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -280,7 +315,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
 
   const pushUndoSnapshot = useCallback(
     (snapshot: DesignDocument) => {
-      undoStackRef.current.push(structuredClone(snapshot));
+      undoStackRef.current.push(snapshot);
       if (undoStackRef.current.length > 80) undoStackRef.current.shift();
       redoStackRef.current = [];
       syncHistoryFlags();
@@ -292,7 +327,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     const prev = undoStackRef.current.pop();
     const current = docRef.current;
     if (!prev || !current) return;
-    redoStackRef.current.push(structuredClone(current));
+    redoStackRef.current.push(current);
     const synced = { ...prev, version: current.version + 1, updatedAt: new Date().toISOString() };
     docRef.current = synced;
     setDoc(synced);
@@ -304,7 +339,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     const next = redoStackRef.current.pop();
     const current = docRef.current;
     if (!next || !current) return;
-    undoStackRef.current.push(structuredClone(current));
+    undoStackRef.current.push(current);
     const synced = { ...next, version: current.version + 1, updatedAt: new Date().toISOString() };
     docRef.current = synced;
     setDoc(synced);
@@ -319,9 +354,20 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
       const existing = current.nodes[nodeId];
       if (!existing) return;
 
-      // Track field-level overrides on component instances cleanly
+      // Track field-level overrides on component instances and their descendants cleanly
       let effectivePatch: Partial<DesignNode> = patch;
-      if (existing.type === 'instance') {
+      let isInsideInstance = existing.type === 'instance';
+      if (!isInsideInstance) {
+        let pId = existing.parentId;
+        while (pId && current.nodes[pId]) {
+          if (current.nodes[pId].type === 'instance') {
+            isInsideInstance = true;
+            break;
+          }
+          pId = current.nodes[pId].parentId;
+        }
+      }
+      if (isInsideInstance) {
         const overridden = new Set(existing.overriddenFields ?? []);
         for (const key of Object.keys(patch)) {
           if (key !== 'x' && key !== 'y' && key !== 'overriddenFields') {
@@ -333,8 +379,24 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
 
       sendOp({ type: 'update_node', nodeId, patch: effectivePatch }, recordHistory);
 
-      // Propagate non-position changes from component masters to linked instances unless overridden
-      if (existing.type === 'component' && existing.componentId) {
+      // Find owning master component (either root component node or any descendant inside a master)
+      let masterComponentId: string | undefined =
+        existing.type === 'component' ? existing.componentId : undefined;
+      let isMasterRoot = existing.type === 'component';
+      if (!masterComponentId) {
+        let ancId = existing.parentId;
+        while (ancId && current.nodes[ancId]) {
+          const anc = current.nodes[ancId];
+          if (anc.type === 'component' && anc.componentId) {
+            masterComponentId = anc.componentId;
+            break;
+          }
+          ancId = anc.parentId;
+        }
+      }
+
+      // Propagate non-position changes from component master (and its child layers) to linked instances unless overridden
+      if (masterComponentId) {
         const propagatableKeys: Array<keyof DesignNode> = [
           'fills',
           'strokes',
@@ -349,14 +411,19 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
           'textDecoration',
           'sides',
           'innerRadiusRatio',
+          'opacity',
+          'visible',
           'width',
           'height',
         ];
+        const latestNodes = docRef.current?.nodes ?? {};
         const instanceUpdates: Array<{ nodeId: string; patch: Partial<DesignNode> }> = [];
-        for (const candidate of Object.values(docRef.current?.nodes ?? {})) {
-          if (candidate.type !== 'instance' || candidate.componentId !== existing.componentId) {
-            continue;
-          }
+        for (const candidate of Object.values(latestNodes)) {
+          const matchesTarget = isMasterRoot
+            ? candidate.type === 'instance' && candidate.componentId === masterComponentId
+            : candidate.sourceNodeId === existing.id;
+          if (!matchesTarget) continue;
+
           const instPatch: Partial<DesignNode> = {};
           const overrides = new Set(candidate.overriddenFields ?? []);
           for (const k of propagatableKeys) {
@@ -481,6 +548,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
           type: isRootInstance ? 'instance' : orig.type,
           name: isRootInstance ? comp.name : orig.name,
           parentId,
+          sourceNodeId: orig.id,
           ...(isRootInstance
             ? {
                 componentId: comp.id,
@@ -545,6 +613,85 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
       const current = docRef.current;
       if (!current) return;
       sendOp({ type: 'reorder_layer', pageId: current.activePageId, nodeId, direction });
+    },
+    [sendOp],
+  );
+
+  const applyBooleanOp = useCallback(
+    (op: BooleanOpKind) => {
+      const current = docRef.current;
+      if (!current || selectedIds.length < 2) return;
+      const result = booleanCombineNodes(current.nodes, selectedIds, op);
+      if (!result) return;
+      const first = current.nodes[selectedIds[0]];
+      const labelMap: Record<BooleanOpKind, string> = {
+        union: 'Union',
+        subtract: 'Subtract',
+        intersect: 'Intersect',
+        exclude: 'Exclude',
+      };
+      const parentAbs = first?.parentId ? getAbsoluteBounds(current.nodes, first.parentId) : null;
+      const localX = parentAbs ? result.x - parentAbs.x : result.x;
+      const localY = parentAbs ? result.y - parentAbs.y : result.y;
+      const newId = createId('bool');
+      const node: DesignNode = {
+        id: newId,
+        type: 'path',
+        name: labelMap[op],
+        parentId: first?.parentId ?? null,
+        x: Math.round(localX),
+        y: Math.round(localY),
+        width: result.width,
+        height: result.height,
+        rotation: 0,
+        opacity: first?.opacity ?? 1,
+        visible: true,
+        locked: false,
+        fills:
+          first && first.fills.length > 0
+            ? structuredClone(first.fills)
+            : [{ type: 'solid', color: '#6366f1', opacity: 1, visible: true }],
+        strokes: first ? structuredClone(first.strokes) : [],
+        effects: first ? structuredClone(first.effects) : [],
+        points: result.points,
+        contours: result.contours,
+        fillRule: result.fillRule,
+        closed: true,
+      };
+      sendOp({
+        type: 'replace_nodes_with',
+        pageId: current.activePageId,
+        removeIds: selectedIds,
+        node,
+      });
+      updateSelection([newId]);
+    },
+    [selectedIds, sendOp, updateSelection],
+  );
+
+  const addPageGuide = useCallback(
+    (orientation: 'horizontal' | 'vertical', position: number) => {
+      const current = docRef.current;
+      if (!current) return;
+      const page = current.pages.find((p) => p.id === current.activePageId);
+      if (!page) return;
+      const nextGuides = [
+        ...(page.guides ?? []),
+        { id: createId('guide'), orientation, position: Math.round(position) },
+      ];
+      sendOp({ type: 'set_page_guides', pageId: page.id, guides: nextGuides });
+    },
+    [sendOp],
+  );
+
+  const removePageGuide = useCallback(
+    (guideId: string) => {
+      const current = docRef.current;
+      if (!current) return;
+      const page = current.pages.find((p) => p.id === current.activePageId);
+      if (!page) return;
+      const nextGuides = (page.guides ?? []).filter((g) => g.id !== guideId);
+      sendOp({ type: 'set_page_guides', pageId: page.id, guides: nextGuides });
     },
     [sendOp],
   );
@@ -811,6 +958,8 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     setShowGrid,
     showRulers,
     setShowRulers,
+    editingPathNodeId,
+    setEditingPathNodeId,
     peers,
     wsStatus,
     userProfile,
@@ -833,6 +982,9 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     groupSelected,
     ungroupSelected,
     reorderLayer,
+    applyBooleanOp,
+    addPageGuide,
+    removePageGuide,
     alignSelected,
     distributeSelected,
     copySelected,

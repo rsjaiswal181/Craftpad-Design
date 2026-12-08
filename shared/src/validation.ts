@@ -1,11 +1,13 @@
 import type {
   DesignComment,
   DesignDocument,
+  DesignGuide,
   DesignNode,
   DesignOperation,
   DesignPage,
   NodeType,
   Paint,
+  PathPoint,
   Stroke,
 } from './types.js';
 
@@ -93,6 +95,33 @@ function sanitizePaint(raw: unknown): Paint | null {
     opacity,
     visible,
   };
+}
+
+function sanitizePathPoints(raw: unknown): PathPoint[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 2000)
+    .filter((pt): pt is Record<string, unknown> => Boolean(pt && typeof pt === 'object'))
+    .map((pt) => {
+      const out: PathPoint = { x: finiteNumber(pt.x, 0), y: finiteNumber(pt.y, 0) };
+      if (typeof pt.cp1x === 'number' && Number.isFinite(pt.cp1x)) out.cp1x = pt.cp1x;
+      if (typeof pt.cp1y === 'number' && Number.isFinite(pt.cp1y)) out.cp1y = pt.cp1y;
+      if (typeof pt.cp2x === 'number' && Number.isFinite(pt.cp2x)) out.cp2x = pt.cp2x;
+      if (typeof pt.cp2y === 'number' && Number.isFinite(pt.cp2y)) out.cp2y = pt.cp2y;
+      return out;
+    });
+}
+
+function sanitizeGuides(raw: unknown): DesignGuide[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 100)
+    .filter((g): g is Record<string, unknown> => Boolean(g && typeof g === 'object'))
+    .map((g, idx) => ({
+      id: isSafeIdentifier(g.id) ? g.id : `guide_${idx}`,
+      orientation: g.orientation === 'horizontal' ? ('horizontal' as const) : ('vertical' as const),
+      position: finiteNumber(g.position, 0),
+    }));
 }
 
 function sanitizeStroke(raw: unknown): Stroke | null {
@@ -200,6 +229,22 @@ export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
   if (src.textDecoration === 'none' || src.textDecoration === 'underline' || src.textDecoration === 'line-through') {
     patch.textDecoration = src.textDecoration;
   }
+  if (typeof src.closed === 'boolean') patch.closed = src.closed;
+  if (Array.isArray(src.points)) {
+    patch.points = sanitizePathPoints(src.points);
+  }
+  if (Array.isArray(src.contours)) {
+    patch.contours = src.contours
+      .slice(0, 64)
+      .map((ring) => sanitizePathPoints(ring))
+      .filter((ring) => ring.length >= 2);
+  }
+  if (src.fillRule === 'nonzero' || src.fillRule === 'evenodd') {
+    patch.fillRule = src.fillRule;
+  }
+  if (isSafeIdentifier(src.sourceNodeId)) {
+    patch.sourceNodeId = src.sourceNodeId;
+  }
   if (Array.isArray(src.overriddenFields)) {
     patch.overriddenFields = src.overriddenFields
       .filter((f): f is string => isSafeIdentifier(f))
@@ -298,16 +343,12 @@ function validateNode(raw: unknown): DesignNode | null {
     ...(patch.letterSpacing !== undefined ? { letterSpacing: patch.letterSpacing } : {}),
     ...(patch.textAlign ? { textAlign: patch.textAlign } : {}),
     ...(patch.textDecoration ? { textDecoration: patch.textDecoration } : {}),
-    ...(Array.isArray(r.points)
-      ? {
-          points: r.points
-            .slice(0, 2000)
-            .filter((pt): pt is { x: number; y: number } => Boolean(pt && typeof pt === 'object'))
-            .map((pt) => ({ x: finiteNumber(pt.x, 0), y: finiteNumber(pt.y, 0) })),
-        }
-      : {}),
-    ...(typeof r.closed === 'boolean' ? { closed: r.closed } : {}),
+    ...(patch.points ? { points: patch.points } : {}),
+    ...(patch.contours ? { contours: patch.contours } : {}),
+    ...(patch.fillRule ? { fillRule: patch.fillRule } : {}),
+    ...(patch.closed !== undefined ? { closed: patch.closed } : {}),
     ...(isSafeIdentifier(r.componentId) ? { componentId: r.componentId } : {}),
+    ...(patch.sourceNodeId ? { sourceNodeId: patch.sourceNodeId } : {}),
     ...(patch.overriddenFields ? { overriddenFields: patch.overriddenFields } : {}),
     ...(patch.interactions ? { interactions: patch.interactions } : {}),
   };
@@ -346,6 +387,7 @@ export function validateDesignDocument(
     if (!p || typeof p !== 'object') return { ok: false, error: 'Invalid page entry' };
     const pr = p as Record<string, unknown>;
     if (!isSafeIdentifier(pr.id)) return { ok: false, error: 'Invalid page id' };
+    const sanitizedGuides = sanitizeGuides(pr.guides);
     pages.push({
       id: pr.id,
       name: typeof pr.name === 'string' ? pr.name.slice(0, 80) : 'Page',
@@ -353,6 +395,7 @@ export function validateDesignDocument(
         ? pr.rootIds.filter((id): id is string => isSafeIdentifier(id) && Boolean(nodes[id]))
         : [],
       backgroundColor: sanitizeColor(pr.backgroundColor, '#18181f'),
+      ...(sanitizedGuides.length > 0 ? { guides: sanitizedGuides } : {}),
     });
   }
 
@@ -516,6 +559,35 @@ export function validateDesignOperation(
         return { ok: false, error: 'Invalid rename_page' };
       }
       return { ok: true, op: { type: 'rename_page', pageId: src.pageId, name: src.name.slice(0, 80) } };
+    }
+    case 'set_page_guides': {
+      if (!isSafeIdentifier(src.pageId)) {
+        return { ok: false, error: 'Invalid set_page_guides pageId' };
+      }
+      return {
+        ok: true,
+        op: {
+          type: 'set_page_guides',
+          pageId: src.pageId,
+          guides: sanitizeGuides(src.guides),
+        },
+      };
+    }
+    case 'replace_nodes_with': {
+      if (!isSafeIdentifier(src.pageId) || !Array.isArray(src.removeIds)) {
+        return { ok: false, error: 'Invalid replace_nodes_with payload' };
+      }
+      const node = validateNode(src.node);
+      if (!node) return { ok: false, error: 'Invalid replacement node' };
+      return {
+        ok: true,
+        op: {
+          type: 'replace_nodes_with',
+          pageId: src.pageId,
+          removeIds: src.removeIds.filter((id): id is string => isSafeIdentifier(id)).slice(0, 500),
+          node,
+        },
+      };
     }
     case 'create_component': {
       if (

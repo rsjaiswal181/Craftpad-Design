@@ -1,4 +1,4 @@
-import type { DesignDocument, DesignNode } from '@craftpad/shared';
+import type { DesignDocument, DesignGuide, DesignNode, PathPoint } from '@craftpad/shared';
 
 export interface WorldBox {
   x: number;
@@ -94,13 +94,64 @@ export function hitTestPage(
       return dist <= 8 ? node.id : null;
     }
 
-    if (node.type === 'path' && node.points && node.points.length > 0) {
-      for (let i = 0; i < node.points.length - 1; i++) {
-        const a = node.points[i];
-        const b = node.points[i + 1];
-        if (pointToSegmentDistance(wx, wy, absX + a.x, absY + a.y, absX + b.x, absY + b.y) <= 8) {
-          return node.id;
+    if (node.type === 'path') {
+      const contours = node.contours && node.contours.length > 0 ? node.contours : node.points ? [node.points] : [];
+      for (const pts of contours) {
+        if (pts.length === 0) continue;
+        const limit = node.closed ? pts.length : pts.length - 1;
+        for (let i = 0; i < limit; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % pts.length];
+          if (
+            a.cp2x !== undefined ||
+            a.cp2y !== undefined ||
+            b.cp1x !== undefined ||
+            b.cp1y !== undefined
+          ) {
+            let prevX = absX + a.x;
+            let prevY = absY + a.y;
+            const c1x = absX + (a.cp2x ?? a.x);
+            const c1y = absY + (a.cp2y ?? a.y);
+            const c2x = absX + (b.cp1x ?? b.x);
+            const c2y = absY + (b.cp1y ?? b.y);
+            const endX = absX + b.x;
+            const endY = absY + b.y;
+            for (let s = 1; s <= 10; s++) {
+              const t = s / 10;
+              const mt = 1 - t;
+              const cx =
+                mt * mt * mt * (absX + a.x) +
+                3 * mt * mt * t * c1x +
+                3 * mt * t * t * c2x +
+                t * t * t * endX;
+              const cy =
+                mt * mt * mt * (absY + a.y) +
+                3 * mt * mt * t * c1y +
+                3 * mt * t * t * c2y +
+                t * t * t * endY;
+              if (pointToSegmentDistance(wx, wy, prevX, prevY, cx, cy) <= 8) return node.id;
+              prevX = cx;
+              prevY = cy;
+            }
+          } else if (pointToSegmentDistance(wx, wy, absX + a.x, absY + a.y, absX + b.x, absY + b.y) <= 8) {
+            return node.id;
+          }
         }
+      }
+      if (node.closed && node.fills.some((f) => f.visible) && contours.length > 0) {
+        let inside = false;
+        for (const pts of contours) {
+          for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+            const xi = absX + pts[i].x;
+            const yi = absY + pts[i].y;
+            const xj = absX + pts[j].x;
+            const yj = absY + pts[j].y;
+            if (yi > wy !== yj > wy && wx < ((xj - xi) * (wy - yi)) / (yj - yi + 1e-12) + xi) {
+              inside = !inside;
+            }
+          }
+        }
+        if (inside) return node.id;
       }
     }
 
@@ -167,10 +218,27 @@ export function hitTestResizeHandle(
   return null;
 }
 
+export function evaluatePathCurveSegment(
+  a: PathPoint,
+  b: PathPoint,
+  t: number,
+): { x: number; y: number } {
+  const mt = 1 - t;
+  const c1x = a.cp2x ?? a.x;
+  const c1y = a.cp2y ?? a.y;
+  const c2x = b.cp1x ?? b.x;
+  const c2y = b.cp1y ?? b.y;
+  return {
+    x: mt * mt * mt * a.x + 3 * mt * mt * t * c1x + 3 * mt * t * t * c2x + t * t * t * b.x,
+    y: mt * mt * mt * a.y + 3 * mt * mt * t * c1y + 3 * mt * t * t * c2y + t * t * t * b.y,
+  };
+}
+
 export function computeSnapGuides(
   movingBox: WorldBox,
   siblings: WorldBox[],
   tolerance = 6,
+  customGuides: DesignGuide[] = [],
 ): { dx: number; dy: number; guides: SnapGuide[] } {
   const guides: SnapGuide[] = [];
   let bestDx = 0;
@@ -206,6 +274,26 @@ export function computeSnapGuides(
     }
   }
 
+  for (const g of customGuides) {
+    if (g.orientation === 'vertical') {
+      for (const a of mx) {
+        const diff = g.position - a;
+        if (Math.abs(diff) < minAbsDx) {
+          minAbsDx = Math.abs(diff);
+          bestDx = diff;
+        }
+      }
+    } else {
+      for (const a of my) {
+        const diff = g.position - a;
+        if (Math.abs(diff) < minAbsDy) {
+          minAbsDy = Math.abs(diff);
+          bestDy = diff;
+        }
+      }
+    }
+  }
+
   const dx = minAbsDx <= tolerance ? bestDx : 0;
   const dy = minAbsDy <= tolerance ? bestDy : 0;
 
@@ -215,6 +303,38 @@ export function computeSnapGuides(
     width: movingBox.width,
     height: movingBox.height,
   };
+
+  for (const g of customGuides) {
+    if (g.orientation === 'vertical') {
+      const mxSnapped = [
+        snappedBox.x,
+        snappedBox.x + snappedBox.width / 2,
+        snappedBox.x + snappedBox.width,
+      ];
+      if (mxSnapped.some((a) => Math.abs(a - g.position) < 0.5)) {
+        guides.push({
+          orientation: 'vertical',
+          position: g.position,
+          start: snappedBox.y - 40,
+          end: snappedBox.y + snappedBox.height + 40,
+        });
+      }
+    } else {
+      const mySnapped = [
+        snappedBox.y,
+        snappedBox.y + snappedBox.height / 2,
+        snappedBox.y + snappedBox.height,
+      ];
+      if (mySnapped.some((a) => Math.abs(a - g.position) < 0.5)) {
+        guides.push({
+          orientation: 'horizontal',
+          position: g.position,
+          start: snappedBox.x - 40,
+          end: snappedBox.x + snappedBox.width + 40,
+        });
+      }
+    }
+  }
 
   for (const sib of siblings) {
     const sx = [sib.x, sib.x + sib.width / 2, sib.x + sib.width];

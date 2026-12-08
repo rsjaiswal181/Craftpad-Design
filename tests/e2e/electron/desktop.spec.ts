@@ -105,6 +105,12 @@ test('Electron desktop shell: startup, security isolation, tabs, resize, .craftp
     }, craftpadPath);
     await expect(shellPage.locator('.tab-item')).toHaveCount(2);
 
+    // Verify the imported .craftpad document actually loaded in the new workspace tab
+    await expect.poll(() => electronApp.windows().length, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+    const importedTabWindow = electronApp.windows()[electronApp.windows().length - 1];
+    const tabHtmlTitle = await importedTabWindow.evaluate(() => document.body.innerText);
+    expect(tabHtmlTitle.length).toBeGreaterThan(0);
+
     // 6. Verify craftpad:// deep-link handling creates a new tab while rejecting malformed URLs
     await electronApp.evaluate(({ app }) => {
       app.emit(

@@ -19,8 +19,8 @@ jobs:
     name: Build & Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
@@ -35,8 +35,8 @@ jobs:
     needs: test
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
@@ -55,7 +55,7 @@ jobs:
           codesign --verify --deep --strict "/tmp/craftpad-verify/craftPadDesign.app"
           lipo -info "/tmp/craftpad-verify/craftPadDesign.app/Contents/MacOS/craftPadDesign"
           hdiutil detach /tmp/craftpad-verify
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: craftPadDesign-macOS
           path: desktop/release/craftPadDesign-macOS.dmg
@@ -66,8 +66,8 @@ jobs:
     needs: test
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
@@ -104,7 +104,7 @@ jobs:
           if ($app.HasExited) { throw "App exited prematurely with $($app.ExitCode)" }
           Stop-Process -Id $app.Id -Force
           Write-Host "Verified installed executable, shortcuts, and launch at $appExe"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: craftPadDesign-Windows
           path: desktop/release/craftPadDesign-Windows-Setup.exe
@@ -117,8 +117,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: release-artifacts
           merge-multiple: true
