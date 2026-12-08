@@ -38,7 +38,7 @@ describe('craftPadDesign backend & collaboration server', () => {
     return {
       srv,
       baseUrl,
-      wsUrl: `ws://127.0.0.1:${srv.port}/ws?token=${encodeURIComponent(token)}`,
+      wsUrl: `ws://127.0.0.1:${srv.port}/ws`,
       token,
     };
   }
@@ -94,8 +94,12 @@ describe('craftPadDesign backend & collaboration server', () => {
     });
     const { token: bobToken } = (await loginBob.json()) as { token: string };
 
-    const ws1 = new WebSocket(wsUrl);
-    const ws2 = new WebSocket(`ws://127.0.0.1:${new URL(baseUrl).port}/ws?token=${encodeURIComponent(bobToken)}`);
+    const ws1 = new WebSocket(wsUrl, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const ws2 = new WebSocket(`ws://127.0.0.1:${new URL(baseUrl).port}/ws`, {
+      headers: { Authorization: `Bearer ${bobToken}` },
+    });
     cleanups.push(async () => {
       ws1.close();
       ws2.close();

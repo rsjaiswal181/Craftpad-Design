@@ -290,6 +290,28 @@ export function validateDesignDocument(
       ? src.activePageId
       : pages[0].id;
 
+  const components: DesignDocument['components'] = {};
+  if (src.components && typeof src.components === 'object' && !Array.isArray(src.components)) {
+    for (const [key, val] of Object.entries(src.components as Record<string, unknown>).slice(0, 500)) {
+      if (!isSafeIdentifier(key) || !val || typeof val !== 'object') continue;
+      const comp = val as Record<string, unknown>;
+      if (
+        !isSafeIdentifier(comp.id) ||
+        comp.id !== key ||
+        !isSafeIdentifier(comp.masterNodeId) ||
+        !isSafeIdentifier(comp.pageId)
+      ) {
+        continue;
+      }
+      components[key] = {
+        id: comp.id,
+        name: typeof comp.name === 'string' && comp.name.trim() ? comp.name.slice(0, 80) : 'Component',
+        masterNodeId: comp.masterNodeId,
+        pageId: comp.pageId,
+      };
+    }
+  }
+
   return {
     ok: true,
     document: {
@@ -300,10 +322,7 @@ export function validateDesignDocument(
       activePageId,
       pages,
       nodes,
-      components:
-        src.components && typeof src.components === 'object' && !Array.isArray(src.components)
-          ? (src.components as DesignDocument['components'])
-          : {},
+      components,
       comments,
     },
   };

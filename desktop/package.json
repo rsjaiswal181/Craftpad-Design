@@ -2,11 +2,13 @@
   "name": "@craftpad/desktop",
   "version": "1.0.3",
   "private": true,
+  "license": "MIT",
   "description": "craftPadDesign Desktop Application — Design. Create. Collaborate.",
-  "author": "Ram Sagar Jaiswal",
+  "author": "Ram Sagar Jaiswal (rsjaiswal181)",
   "main": "./dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "electron .",
     "package:mac": "node scripts/package-mac.mjs",
     "package:win": "node scripts/package-win.mjs"

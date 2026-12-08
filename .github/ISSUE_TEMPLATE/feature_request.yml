@@ -1,0 +1,39 @@
+name: Feature Request
+description: Propose a new design tool, export format, collaboration enhancement, or platform feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Design Workflow Need
+      description: What workflow is missing or difficult today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how it should work in the studio, server, or desktop shell.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Primary Area
+      options:
+        - Canvas & Vector Tools
+        - Components & Auto-Layout
+        - Prototyping & Preview Player
+        - Real-Time Collaboration & Comments
+        - Export (SVG / PNG / .craftpad / CSS)
+        - Desktop Shell & Installers
+        - Documentation / Developer Experience
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution Interest
+      options:
+        - label: I would be interested in submitting a Pull Request for this feature

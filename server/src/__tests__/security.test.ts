@@ -104,7 +104,7 @@ describe('craftPadDesign security controls', () => {
     expect(evilCors.status).toBe(403);
   });
 
-  it('blocks Cross-Site WebSocket Hijacking (CSWSH) from untrusted origins', async () => {
+  it('blocks Cross-Site WebSocket Hijacking (CSWSH) and query-string tokens', async () => {
     const { baseUrl, srv } = await boot();
     const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
@@ -113,12 +113,30 @@ describe('craftPadDesign security controls', () => {
     });
     const { token } = (await loginRes.json()) as { token: string };
 
+    // Query-string token must be rejected (401) to prevent URL log leakage
     await expect(
       new Promise<void>((resolve, reject) => {
         const ws = new WebSocket(
           `ws://127.0.0.1:${srv.port}/ws?token=${encodeURIComponent(token)}`,
-          { origin: 'https://evil.example' },
         );
+        ws.once('open', () => {
+          ws.close();
+          reject(new Error('Query-string token WebSocket should be rejected'));
+        });
+        ws.once('unexpected-response', (_req, res) => {
+          expect(res.statusCode).toBe(401);
+          resolve();
+        });
+        ws.once('error', () => resolve());
+      }),
+    ).resolves.toBeUndefined();
+
+    await expect(
+      new Promise<void>((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`, {
+          headers: { Authorization: `Bearer ${token}` },
+          origin: 'https://evil.example',
+        });
         ws.once('open', () => {
           ws.close();
           reject(new Error('Untrusted origin WebSocket should be rejected'));

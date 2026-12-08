@@ -69,8 +69,7 @@ export class CollaborationHub {
     }
 
     const { token } = extractAuthToken(request);
-    const queryToken = url.searchParams.get('token') ?? undefined;
-    const user = this.sessions.verifyToken(token ?? queryToken);
+    const user = this.sessions.verifyToken(token);
     if (!user) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
       socket.destroy();

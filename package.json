@@ -2,7 +2,31 @@
   "name": "craftpad-design",
   "version": "1.0.3",
   "private": true,
-  "description": "craftPadDesign — Design. Create. Collaborate. Collaborative UI/UX design platform and desktop app.",
+  "license": "MIT",
+  "author": "Ram Sagar Jaiswal (rsjaiswal181)",
+  "description": "craftPadDesign — Design. Create. Collaborate. An open-source collaborative UI/UX design platform with an infinite canvas, reusable components, interactive prototyping and cross-platform desktop support.",
+  "homepage": "https://github.com/rsjaiswal181/Craftpad-Design#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rsjaiswal181/Craftpad-Design.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rsjaiswal181/Craftpad-Design/issues"
+  },
+  "keywords": [
+    "design-tool",
+    "figma-alternative",
+    "ui-design",
+    "ux-design",
+    "design-editor",
+    "canvas-editor",
+    "prototyping",
+    "electron",
+    "react",
+    "typescript",
+    "open-source",
+    "collaboration"
+  ],
   "workspaces": [
     "shared",
     "server",
@@ -15,11 +39,15 @@
     "build:client": "npm run build:shared && npm --workspace=client run build",
     "build:desktop": "npm run build:server && npm run build:client && npm --workspace=desktop run build",
     "build": "npm run build:desktop",
+    "typecheck": "npm run build:shared && npm --workspace=shared run typecheck && npm --workspace=server run typecheck && npm --workspace=client run typecheck && npm --workspace=desktop run typecheck",
+    "lint": "node scripts/lint.mjs",
     "dev:server": "npm --workspace=server run dev",
     "dev:client": "npm --workspace=client run dev",
     "desktop": "npm run build:desktop && npm --workspace=desktop run start",
     "package:mac": "npm run build:desktop && npm --workspace=desktop run package:mac",
     "package:win": "npm run build:desktop && npm --workspace=desktop run package:win",
+    "test:unit": "npm run build:shared && npm --workspace=client test",
+    "test:integration": "npm run build:shared && npm --workspace=server test",
     "test": "npm run build:shared && npm --workspace=server test && npm --workspace=client test"
   },
   "engines": {

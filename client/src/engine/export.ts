@@ -60,8 +60,10 @@ export function exportPageToSvg(doc: DesignDocument, pageId: string): string {
     }
 
     const activeStroke = node.strokes.find((s) => s.visible);
+    const strokeWidth = Number(activeStroke?.width);
+    const safeStrokeWidth = Number.isFinite(strokeWidth) ? Math.max(0, strokeWidth) : 1;
     const strokeAttr = activeStroke
-      ? `stroke="${escapeXml(activeStroke.color)}" stroke-width="${activeStroke.width}"`
+      ? `stroke="${escapeXml(activeStroke.color)}" stroke-width="${safeStrokeWidth}"`
       : '';
 
     const parts: string[] = [];
