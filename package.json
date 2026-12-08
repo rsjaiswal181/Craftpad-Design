@@ -19,6 +19,7 @@
     "dev:client": "npm --workspace=client run dev",
     "desktop": "npm run build:desktop && npm --workspace=desktop run start",
     "package:mac": "npm run build:desktop && npm --workspace=desktop run package:mac",
+    "package:win": "npm run build:desktop && npm --workspace=desktop run package:win",
     "test": "npm run build:shared && npm --workspace=server test && npm --workspace=client test"
   },
   "engines": {

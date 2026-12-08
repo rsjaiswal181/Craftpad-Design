@@ -3,6 +3,7 @@ import { createId, type DesignDocument } from '@craftpad/shared';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { DesignCanvas } from './components/DesignCanvas.js';
 import { LeftSidebar } from './components/LeftSidebar.js';
+import { LoginScreen, type UserSession } from './components/LoginScreen.js';
 import { PrototypePlayer } from './components/PrototypePlayer.js';
 import { RightInspector } from './components/RightInspector.js';
 import { TopBar } from './components/TopBar.js';
@@ -12,6 +13,15 @@ import { renderDesignCanvas } from './engine/renderer.js';
 import { useDesignStore } from './state/useDesignStore.js';
 
 export function App() {
+  const [userSession, setUserSession] = useState<UserSession | null>(() => {
+    const signedIn = localStorage.getItem('craftpad_signed_in');
+    if (signedIn !== 'true') return null;
+    return {
+      name: localStorage.getItem('craftpad_user_name') || 'Designer',
+      email: localStorage.getItem('craftpad_user_email') || 'designer@craftpad.design',
+      color: localStorage.getItem('craftpad_user_color') || '#6366f1',
+    };
+  });
   const [projectId, setProjectId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('project');
@@ -114,8 +124,33 @@ export function App() {
     link.click();
   };
 
+  if (!userSession) {
+    return (
+      <LoginScreen
+        initialSession={null}
+        onLogin={(session) => {
+          localStorage.setItem('craftpad_signed_in', 'true');
+          localStorage.setItem('craftpad_user_name', session.name);
+          localStorage.setItem('craftpad_user_email', session.email);
+          localStorage.setItem('craftpad_user_color', session.color);
+          store.updateUserProfile({ name: session.name, color: session.color });
+          setUserSession(session);
+        }}
+      />
+    );
+  }
+
   if (!projectId) {
-    return <WorkspaceHub onOpenProject={openProject} />;
+    return (
+      <WorkspaceHub
+        user={userSession}
+        onSwitchAccount={() => {
+          localStorage.removeItem('craftpad_signed_in');
+          setUserSession(null);
+        }}
+        onOpenProject={openProject}
+      />
+    );
   }
 
   if (!store.doc) {

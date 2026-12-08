@@ -1,17 +1,38 @@
-# Craftpad-Design
+<p align="center">
+  <img src="docs/assets/banner.jpg" alt="craftPadDesign — Design. Create. Collaborate." width="760" />
+</p>
 
-**craftPadDesign** — *Design. Create. Collaborate.*
+# Craftpad-Design (`craftPadDesign`)
 
-A collaborative UI/UX design platform and macOS desktop application inspired by Figma and informed by static reverse-engineering analysis of Figma Desktop using **REA**.
+**Design. Create. Collaborate.**
 
-## Architecture
+craftPadDesign is a collaborative UI/UX design platform and cross-platform desktop application for creating interfaces, mobile layouts, vector graphics, reusable components, and interactive prototypes in real time.
 
-- **`shared/` (`@craftpad/shared`)**: Core document model, deterministic collaborative operations (`applyOperation`), frame presets, and starter design templates.
+---
+
+## Download craftPadDesign
+
+Official installers for **craftPadDesign v1.0.0** are published on the [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.0) page:
+
+- **Download for macOS (Apple Silicon & Intel Universal):** [craftPadDesign-macOS.dmg](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.0/craftPadDesign-macOS.dmg)
+- **Download for Windows (64-bit Installer):** [craftPadDesign-Windows-Setup.exe](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.0/craftPadDesign-Windows-Setup.exe)
+
+### Installation Notes
+- **macOS (`craftPadDesign-macOS.dmg`):** Open the DMG and drag **craftPadDesign** into **Applications**. Because this release is unsigned (not notarized with an Apple Developer ID), right-click **craftPadDesign.app → Open** on first launch.
+- **Windows (`craftPadDesign-Windows-Setup.exe`):** Run the NSIS installer to install to `Program Files\craftPadDesign` with Desktop and Start Menu shortcuts and uninstaller support. If Windows SmartScreen warns about an unsigned binary, choose **More info → Run anyway**.
+
+---
+
+## Features & Architecture
+
+- **`shared/` (`@craftpad/shared`)**: Document graph (`frame`, `rect`, `ellipse`, `line`, `text`, `path`, `group`, `component`, `instance`), deterministic collaboration ops (`applyOperation`), device presets, and starter templates.
 - **`server/` (`@craftpad/server`)**: Express 5 REST API + WebSocket (`ws`) collaboration hub with atomic file-backed project persistence, live cursor presence, and `.craftpad` import/export.
-- **`client/` (`@craftpad/client`)**: React + TypeScript + HTML5 Canvas studio featuring infinite pan/zoom, vector/shape/pen/text tools, smart alignment snap guides, auto-layout frames, reusable components & instances, interactive prototyping flows + modal preview player, CSS inspect panel, SVG/PNG/`.craftpad` export, and light/dark theme tokens.
-- **`desktop/` (`@craftpad/desktop`)**: Electron desktop shell featuring a multi-tab `WebContentsView` architecture, strict `contextIsolation` + `sandbox` preloads (`craftPadShell`, `craftPadDesktopTabs`), native macOS menus, `.craftpad` file association, `craftpad://` protocol registration, and an embedded local collaboration server.
+- **`client/` (`@craftpad/client`)**: React + TypeScript + HTML5 Canvas studio with branded Sign-In screen, Workspace Dashboard, infinite pan/zoom canvas, smart alignment snap guides, auto-layout frames, reusable components, interactive Prototype Player, CSS inspect panel, SVG/PNG/`.craftpad` export, and light/dark theme tokens.
+- **`desktop/` (`@craftpad/desktop`)**: Electron desktop shell with multi-tab `WebContentsView` navigation, strict `contextIsolation` + `sandbox` preloads, native menus, `.craftpad` file associations, `craftpad://` protocol, and embedded local collaboration server.
 
-## Quick Start
+---
+
+## Local Development & Packaging
 
 ```bash
 npm install
@@ -19,22 +40,17 @@ npm test
 npm run build
 ```
 
-### Run Browser Mode
+### Browser Mode
 
 ```bash
-# Terminal 1 (API & WebSocket collaboration server on :4310)
-npm run dev:server
-
-# Terminal 2 (Vite studio frontend on :5173)
-npm run dev:client
+npm run dev:server   # API + WebSocket collaboration server (127.0.0.1:4310)
+npm run dev:client   # Vite studio frontend (localhost:5173)
 ```
 
-### Run & Package Desktop App
+### Desktop Mode & Installers
 
 ```bash
-# Launch Electron desktop app
-npm run desktop
-
-# Package macOS .app bundle into desktop/release/
-npm run package:mac
+npm run desktop      # Launch Electron desktop app
+npm run package:mac  # Build Universal macOS DMG (desktop/release/craftPadDesign-macOS.dmg)
+npm run package:win  # Build Windows NSIS installer (desktop/release/craftPadDesign-Windows-Setup.exe)
 ```

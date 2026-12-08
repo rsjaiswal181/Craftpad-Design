@@ -356,11 +356,23 @@ export function useDesignStore(projectId: string | null) {
     setPan({ x: 80, y: 60 });
   }, []);
 
-  const updateUserName = useCallback((name: string) => {
-    const trimmed = name.trim() || 'Designer';
-    localStorage.setItem('craftpad_user_name', trimmed);
-    setUserProfile((p) => ({ ...p, name: trimmed }));
-  }, []);
+  const updateUserProfile = useCallback(
+    (profile: { name: string; color?: string }) => {
+      const trimmed = profile.name.trim() || 'Designer';
+      localStorage.setItem('craftpad_user_name', trimmed);
+      if (profile.color) localStorage.setItem('craftpad_user_color', profile.color);
+      setUserProfile((p) => ({
+        name: trimmed,
+        color: profile.color ?? p.color,
+      }));
+    },
+    [],
+  );
+
+  const updateUserName = useCallback(
+    (name: string) => updateUserProfile({ name }),
+    [updateUserProfile],
+  );
 
   return {
     doc,
@@ -381,6 +393,7 @@ export function useDesignStore(projectId: string | null) {
     wsStatus,
     userProfile,
     updateUserName,
+    updateUserProfile,
     canUndo: historyMeta.canUndo,
     canRedo: historyMeta.canRedo,
     sendOp,

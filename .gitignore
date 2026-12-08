@@ -3,5 +3,8 @@ dist/
 release/
 .package-stage/
 *.log
+*.tsbuildinfo
 .DS_Store
 .craftpaddesign/
+.env
+.env.*

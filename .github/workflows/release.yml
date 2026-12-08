@@ -1,0 +1,165 @@
+name: Release craftPadDesign
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  build-macos:
+    name: Build macOS DMG
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run package:mac
+      - name: Verify DMG mounts and contains craftPadDesign.app
+        run: |
+          hdiutil verify desktop/release/craftPadDesign-macOS.dmg
+          mkdir -p /tmp/craftpad-verify
+          hdiutil attach desktop/release/craftPadDesign-macOS.dmg -mountpoint /tmp/craftpad-verify -nobrowse -readonly
+          test -d "/tmp/craftpad-verify/craftPadDesign.app"
+          lipo -info "/tmp/craftpad-verify/craftPadDesign.app/Contents/MacOS/craftPadDesign"
+          hdiutil detach /tmp/craftpad-verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: craftPadDesign-macOS
+          path: desktop/release/craftPadDesign-macOS.dmg
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows Installer (.exe)
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - name: Ensure NSIS is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            $nsisDir = "C:\Program Files (x86)\NSIS"
+            if (Test-Path "$nsisDir\makensis.exe") {
+              "$nsisDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            } else {
+              choco install nsis -y
+            }
+          }
+      - run: npm run package:win
+      - name: Verify Windows NSIS installer and silent install
+        shell: pwsh
+        run: |
+          $installer = "desktop\release\craftPadDesign-Windows-Setup.exe"
+          if (-not (Test-Path $installer)) { throw "Missing $installer" }
+          $proc = Start-Process -FilePath (Resolve-Path $installer) -ArgumentList "/S" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Silent install exited with $($proc.ExitCode)" }
+          $appExe = "$env:ProgramFiles\craftPadDesign\craftPadDesign.exe"
+          $uninstaller = "$env:ProgramFiles\craftPadDesign\Uninstall craftPadDesign.exe"
+          $startMenu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\craftPadDesign\craftPadDesign.lnk"
+          $desktopLnk = "$env:PUBLIC\Desktop\craftPadDesign.lnk"
+          if (-not (Test-Path $appExe)) { throw "Missing installed executable $appExe" }
+          if (-not (Test-Path $uninstaller)) { throw "Missing uninstaller $uninstaller" }
+          if (-not (Test-Path $startMenu)) { throw "Missing Start Menu shortcut $startMenu" }
+          if (-not (Test-Path $desktopLnk)) { throw "Missing Desktop shortcut $desktopLnk" }
+          $app = Start-Process -FilePath $appExe -PassThru
+          Start-Sleep -Seconds 4
+          if ($app.HasExited) { throw "App exited prematurely with $($app.ExitCode)" }
+          Stop-Process -Id $app.Id -Force
+          Write-Host "Verified installed executable, shortcuts, and launch at $appExe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: craftPadDesign-Windows
+          path: desktop/release/craftPadDesign-Windows-Setup.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create GitHub Release with DMG and EXE assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          cat <<'EOF' > RELEASE_NOTES.md
+          # craftPadDesign — Design. Create. Collaborate.
+
+          ## Downloads
+          - **macOS (Universal — Apple Silicon & Intel):** `craftPadDesign-macOS.dmg`
+          - **Windows (64-bit NSIS Installer):** `craftPadDesign-Windows-Setup.exe`
+
+          ## Highlights
+          - Browser & native Electron desktop studio with multi-tab workspace shell
+          - Infinite pan/zoom design canvas, frames & device presets, vector pen, shapes, text, gradients & shadows
+          - Auto-layout frames, reusable components & instances, smart alignment snap guides
+          - Interactive prototype wiring and live Prototype Preview player
+          - Real-time multiplayer collaboration over WebSockets with live cursors & canvas comments
+          - Export to `.craftpad`, `.svg`, `.png`, and CSS inspect tokens
+
+          ## Installation Instructions
+          ### macOS
+          1. Download `craftPadDesign-macOS.dmg`.
+          2. Open the DMG and drag **craftPadDesign** into **Applications**.
+          3. Note: This build is unsigned (no Apple Developer ID notarization). On first launch, right-click **craftPadDesign.app** → **Open** (or allow in **System Settings → Privacy & Security**).
+
+          ### Windows
+          1. Download `craftPadDesign-Windows-Setup.exe`.
+          2. Run the installer (if Windows SmartScreen prompts because the binary is unsigned, choose **More info → Run anyway**).
+          3. Launch from the Desktop or Start Menu shortcut (`craftPadDesign`).
+
+          ## Known Limitations
+          - Desktop binaries are unsigned/un-notarized community builds.
+          - Collaboration rooms run locally or on your hosted craftPadDesign server instance.
+          EOF
+
+          gh release delete "$TAG" --yes || true
+          gh release create "$TAG" \
+            release-artifacts/craftPadDesign-macOS.dmg \
+            release-artifacts/craftPadDesign-Windows-Setup.exe \
+            --title "craftPadDesign $TAG" \
+            --notes-file RELEASE_NOTES.md

@@ -234,6 +234,7 @@ function installAppMenu(): void {
 }
 
 function createMainWindow(): void {
+  const iconPath = resolve(__dirname, '../assets/icon.png');
   mainWindow = new BaseWindow({
     width: 1440,
     height: 920,
@@ -242,6 +243,7 @@ function createMainWindow(): void {
     title: 'craftPadDesign — Design. Create. Collaborate.',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     backgroundColor: '#121217',
+    ...(existsSync(iconPath) ? { icon: iconPath } : {}),
   });
 
   shellView = new WebContentsView({

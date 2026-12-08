@@ -4,7 +4,6 @@ import {
   Download,
   Frame,
   Hand,
-  Home,
   MessageSquare,
   Minus,
   Moon,
@@ -77,10 +76,16 @@ export function TopBar(props: TopBarProps) {
         <button
           type="button"
           className="icon-btn"
-          aria-label="Back to Workspace Projects"
+          aria-label="craftPadDesign Dashboard"
           onClick={props.onBackToHub}
+          style={{ paddingInline: 6 }}
         >
-          <Home size={16} aria-hidden="true" />
+          <img
+            src="/brand/icon.png"
+            alt=""
+            style={{ inlineSize: 22, blockSize: 22, borderRadius: 5 }}
+          />
+          <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>craftPadDesign</span>
         </button>
 
         <nav aria-label="Design Tools" className="topbar-group">

@@ -1,99 +1,138 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
+import { stageDesktopApp } from './stage-app.mjs';
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const repoRoot = resolve(desktopRoot, '..');
-const stageDir = resolve(desktopRoot, '.package-stage');
 const releaseDir = resolve(desktopRoot, 'release');
+const stageDir = stageDesktopApp(desktopRoot);
+const targetArch = process.env.CRAFTPAD_MAC_ARCH || 'universal';
 
-rmSync(stageDir, { recursive: true, force: true });
-mkdirSync(stageDir, { recursive: true });
-
-cpSync(resolve(desktopRoot, 'dist'), resolve(stageDir, 'dist'), { recursive: true });
-cpSync(resolve(desktopRoot, 'assets'), resolve(stageDir, 'assets'), { recursive: true });
-
-const desktopPkg = JSON.parse(readFileSync(resolve(desktopRoot, 'package.json'), 'utf8'));
-writeFileSync(
-  resolve(stageDir, 'package.json'),
-  JSON.stringify(
-    {
-      name: desktopPkg.name,
-      version: desktopPkg.version,
-      description: desktopPkg.description,
-      author: desktopPkg.author,
-      main: desktopPkg.main,
+let appPaths;
+try {
+  appPaths = await packager({
+    dir: stageDir,
+    name: 'craftPadDesign',
+    appBundleId: 'com.craftpad.design',
+    appCategoryType: 'public.app-category.graphics-design',
+    platform: 'darwin',
+    arch: targetArch,
+    out: releaseDir,
+    overwrite: true,
+    asar: true,
+    icon: resolve(desktopRoot, 'assets/icon.icns'),
+    electronVersion: '35.7.5',
+    extendInfo: {
+      CFBundleDisplayName: 'craftPadDesign',
+      CFBundleName: 'craftPadDesign',
+      CFBundleURLTypes: [{ CFBundleURLName: 'craftPadDesign', CFBundleURLSchemes: ['craftpad'] }],
+      CFBundleDocumentTypes: [
+        {
+          CFBundleTypeName: 'craftPadDesign Document',
+          CFBundleTypeExtensions: ['craftpad'],
+          CFBundleTypeRole: 'Editor',
+        },
+      ],
     },
-    null,
-    2,
-  ),
+  });
+} finally {
+  rmSync(stageDir, { recursive: true, force: true });
+}
+
+const outFolder = appPaths[0];
+const appBundle = join(outFolder, 'craftPadDesign.app');
+if (!existsSync(appBundle)) {
+  throw new Error(`Expected app bundle missing at ${appBundle}`);
+}
+
+// Assemble macOS DMG staging folder with Applications link and background asset
+const dmgStage = resolve(releaseDir, '.dmg-stage');
+const rwDmg = resolve(releaseDir, 'craftPadDesign-rw.dmg');
+const finalDmg = resolve(releaseDir, 'craftPadDesign-macOS.dmg');
+
+rmSync(dmgStage, { recursive: true, force: true });
+rmSync(rwDmg, { force: true });
+rmSync(finalDmg, { force: true });
+mkdirSync(join(dmgStage, '.background'), { recursive: true });
+
+cpSync(appBundle, join(dmgStage, 'craftPadDesign.app'), { recursive: true });
+symlinkSync('/Applications', join(dmgStage, 'Applications'));
+const bgPath = resolve(desktopRoot, 'assets/dmg-background.png');
+if (existsSync(bgPath)) {
+  cpSync(bgPath, join(dmgStage, '.background', 'dmg-background.png'));
+}
+
+execFileSync(
+  'hdiutil',
+  [
+    'create',
+    '-volname',
+    'craftPadDesign',
+    '-srcfolder',
+    dmgStage,
+    '-ov',
+    '-format',
+    'UDRW',
+    rwDmg,
+  ],
+  { stdio: 'inherit' },
 );
 
-// Collect production dependency closure from workspace node_modules
-const stageModules = resolve(stageDir, 'node_modules');
-mkdirSync(stageModules, { recursive: true });
-const visited = new Set();
+const mountDir = resolve(releaseDir, '.dmg-mount');
+rmSync(mountDir, { recursive: true, force: true });
+mkdirSync(mountDir, { recursive: true });
 
-function resolvePkgDir(name, fromDir) {
-  let cur = fromDir;
-  while (true) {
-    const candidate = join(cur, 'node_modules', name);
-    if (existsSync(candidate)) return realpathSync(candidate);
-    const parent = dirname(cur);
-    if (parent === cur) return null;
-    cur = parent;
-  }
-}
-
-function copyProdDeps(pkgDir, pkgName) {
-  const realDir = realpathSync(pkgDir);
-  if (visited.has(pkgName)) return;
-  visited.add(pkgName);
-
-  const destDir = join(stageModules, pkgName);
-  mkdirSync(dirname(destDir), { recursive: true });
-  cpSync(realDir, destDir, {
-    recursive: true,
-    dereference: true,
-    filter: (src) => !src.includes(`${join(realDir, 'node_modules')}`) && !src.endsWith('.ts'),
+try {
+  execFileSync('hdiutil', ['attach', rwDmg, '-mountpoint', mountDir, '-nobrowse', '-quiet'], {
+    stdio: 'inherit',
   });
 
-  const manifestPath = join(realDir, 'package.json');
-  if (!existsSync(manifestPath)) return;
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  for (const depName of Object.keys(manifest.dependencies ?? {})) {
-    const depDir = resolvePkgDir(depName, realDir) ?? resolvePkgDir(depName, repoRoot);
-    if (depDir) copyProdDeps(depDir, depName);
+  // Configure Finder window view & background if WindowServer is available
+  try {
+    const script = [
+      'tell application "Finder"',
+      `  tell disk "craftPadDesign"`,
+      '    open',
+      '    set current view of container window to icon view',
+      '    set toolbar visible of container window to false',
+      '    set statusbar visible of container window to false',
+      '    set the bounds of container window to {140, 140, 800, 560}',
+      '    set viewOptions to the icon view options of container window',
+      '    set arrangement of viewOptions to not arranged',
+      '    set icon size of viewOptions to 96',
+      '    set background picture of viewOptions to file ".background:dmg-background.png"',
+      '    set position of item "craftPadDesign.app" of container window to {180, 210}',
+      '    set position of item "Applications" of container window to {480, 210}',
+      '    close',
+      '    open',
+      '    update without registering applications',
+      '    delay 1',
+      '    close',
+      '  end tell',
+      'end tell',
+    ].join('\n');
+    execFileSync('osascript', ['-e', script], { stdio: 'ignore' });
+  } catch {
+    // Non-fatal in headless CI environments
   }
+} finally {
+  try {
+    execFileSync('hdiutil', ['detach', mountDir, '-quiet'], { stdio: 'ignore' });
+  } catch {
+    execFileSync('hdiutil', ['detach', mountDir, '-force', '-quiet'], { stdio: 'ignore' });
+  }
+  rmSync(mountDir, { recursive: true, force: true });
 }
 
-for (const depName of Object.keys(desktopPkg.dependencies ?? {})) {
-  const depDir = resolvePkgDir(depName, desktopRoot);
-  if (depDir) copyProdDeps(depDir, depName);
-}
+execFileSync(
+  'hdiutil',
+  ['convert', rwDmg, '-format', 'UDZO', '-imagekey', 'zlib-level=9', '-o', finalDmg],
+  { stdio: 'inherit' },
+);
 
-const appPaths = await packager({
-  dir: stageDir,
-  name: 'craftPadDesign',
-  appBundleId: 'com.craftpad.design',
-  platform: 'darwin',
-  arch: process.arch,
-  out: releaseDir,
-  overwrite: true,
-  asar: true,
-  electronVersion: '35.7.5',
-  extendInfo: {
-    CFBundleURLTypes: [{ CFBundleURLName: 'craftPadDesign', CFBundleURLSchemes: ['craftpad'] }],
-    CFBundleDocumentTypes: [
-      {
-        CFBundleTypeName: 'craftPadDesign Document',
-        CFBundleTypeExtensions: ['craftpad'],
-        CFBundleTypeRole: 'Editor',
-      },
-    ],
-  },
-});
-
-rmSync(stageDir, { recursive: true, force: true });
-console.log('Packaged craftPadDesign app:', appPaths.join(', '));
+rmSync(rwDmg, { force: true });
+rmSync(dmgStage, { recursive: true, force: true });
+execFileSync('hdiutil', ['verify', finalDmg], { stdio: 'inherit' });
+console.log('Created and verified macOS DMG:', finalDmg);

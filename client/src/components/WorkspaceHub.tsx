@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { FolderOpen, Layers, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+import { FolderOpen, LogOut, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import type { DesignDocument, ProjectSummary } from '@craftpad/shared';
+import type { UserSession } from './LoginScreen.js';
 
 interface TemplateInfo {
   templateId: string;
@@ -9,6 +10,8 @@ interface TemplateInfo {
 }
 
 interface WorkspaceHubProps {
+  user: UserSession;
+  onSwitchAccount: () => void;
   onOpenProject: (projectId: string) => void;
 }
 
@@ -23,7 +26,7 @@ declare global {
   }
 }
 
-export function WorkspaceHub({ onOpenProject }: WorkspaceHubProps) {
+export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: WorkspaceHubProps) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const [newName, setNewName] = useState('');
@@ -90,34 +93,56 @@ export function WorkspaceHub({ onOpenProject }: WorkspaceHubProps) {
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 16,
-          marginBlockEnd: 28,
+          marginBlockEnd: 20,
         }}
       >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                inlineSize: 36,
-                blockSize: 36,
-                borderRadius: 10,
-                background: 'linear-gradient(135deg, #6366f1, #06b6d4)',
-                display: 'grid',
-                placeItems: 'center',
-                color: '#fff',
-              }}
-            >
-              <Layers size={18} aria-hidden="true" />
-            </div>
-            <div>
-              <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>craftPadDesign</h1>
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-                Design. Create. Collaborate.
-              </p>
-            </div>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <img
+            src="/brand/logo-horizontal.png"
+            alt="craftPadDesign — Design. Create. Collaborate."
+            style={{
+              blockSize: 48,
+              inlineSize: 'auto',
+              objectFit: 'contain',
+              background: '#ffffff',
+              borderRadius: 10,
+              padding: '4px 10px',
+            }}
+          />
         </div>
 
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '5px 10px',
+              borderRadius: 999,
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-panel)',
+              fontSize: 12,
+            }}
+          >
+            <span
+              style={{
+                inlineSize: 9,
+                blockSize: 9,
+                borderRadius: '50%',
+                background: user.color,
+              }}
+            />
+            <span style={{ fontWeight: 600 }}>{user.name}</span>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Switch Account"
+              style={{ minInlineSize: 24, minBlockSize: 24, paddingInline: 4 }}
+              onClick={onSwitchAccount}
+            >
+              <LogOut size={13} aria-hidden="true" />
+            </button>
+          </div>
           {window.craftPadShell?.openCraftpadFile && (
             <button type="button" className="secondary-btn" onClick={handleNativeOpen}>
               <FolderOpen size={14} aria-hidden="true" /> Open .craftpad
@@ -148,6 +173,36 @@ export function WorkspaceHub({ onOpenProject }: WorkspaceHubProps) {
           </button>
         </div>
       </header>
+
+      <section
+        aria-label="craftPadDesign Studio Banner"
+        style={{
+          borderRadius: 14,
+          overflow: 'hidden',
+          border: '1px solid var(--border-subtle)',
+          marginBlockEnd: 28,
+          display: 'grid',
+          gridTemplateColumns: '1.2fr 1fr',
+          background: 'var(--bg-panel)',
+        }}
+      >
+        <div style={{ padding: 24, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 10 }}>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>
+            Design. Create. Collaborate.
+          </h1>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+            Build responsive UI/UX layouts, reusable components, interactive prototypes, and
+            real-time multiplayer design projects on web and desktop with craftPadDesign.
+          </p>
+        </div>
+        <div style={{ maxBlockSize: 170, overflow: 'hidden' }}>
+          <img
+            src="/brand/banner.jpg"
+            alt="craftPadDesign banner"
+            style={{ inlineSize: '100%', blockSize: '100%', objectFit: 'cover', display: 'block' }}
+          />
+        </div>
+      </section>
 
       <section aria-labelledby="templates-heading" style={{ marginBlockEnd: 32 }}>
         <div
