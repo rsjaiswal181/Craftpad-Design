@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Lint, Typecheck, Test & Build
+    name: Lint, Typecheck, Unit/Integration & Browser E2E
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -42,11 +42,60 @@ jobs:
       - name: Run integration & security tests (@craftpad/server)
         run: npm run test:integration
 
-      - name: Build frontend (@craftpad/client)
-        run: npm run build:client
+      - name: Build frontend, backend & desktop
+        run: npm run build
 
-      - name: Build backend (@craftpad/server)
-        run: npm run build:server
+      - name: Install Playwright Chromium browser
+        run: npx playwright install chromium --with-deps
 
-      - name: Build desktop shell (@craftpad/desktop)
-        run: npm run build:desktop
+      - name: Run Playwright browser E2E tests
+        run: npm run test:e2e:browser
+
+      - name: Upload Playwright HTML report, traces & screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-browser-qa-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  electron-e2e:
+    name: Electron Desktop E2E (${{ matrix.os }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build desktop application
+        run: npm run build
+
+      - name: Run Playwright Electron E2E suite
+        run: npm run test:e2e:electron
+
+      - name: Upload Electron QA report, screenshots & failure traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-electron-qa-${{ matrix.os }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14

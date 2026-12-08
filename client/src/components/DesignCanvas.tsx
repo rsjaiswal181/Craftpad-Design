@@ -57,7 +57,8 @@ type InteractionState =
       origLocal: { x: number; y: number; width: number; height: number };
     }
   | { kind: 'marquee'; startWx: number; startWy: number; currentWx: number; currentWy: number }
-  | { kind: 'creating'; nodeId: string; startWx: number; startWy: number };
+  | { kind: 'creating'; nodeId: string; startWx: number; startWy: number }
+  | { kind: 'placing_text'; nodeId: string };
 
 export function DesignCanvas(props: DesignCanvasProps) {
   const {
@@ -93,6 +94,13 @@ export function DesignCanvas(props: DesignCanvasProps) {
   const [draftCommentPos, setDraftCommentPos] = useState<{ x: number; y: number } | null>(null);
   const [draftCommentText, setDraftCommentText] = useState('');
   const [activeComment, setActiveComment] = useState<DesignComment | null>(null);
+  const inlineTextRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (editingTextId) {
+      requestAnimationFrame(() => inlineTextRef.current?.focus());
+    }
+  }, [editingTextId]);
 
   // Keyboard shortcuts for Space panning and finishing pen paths
   useEffect(() => {
@@ -286,7 +294,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
         },
       });
       onSelect([id]);
-      setEditingTextId(id);
+      interactionRef.current = { kind: 'placing_text', nodeId: id };
       setTool('select');
       return;
     }
@@ -438,6 +446,11 @@ export function DesignCanvas(props: DesignCanvasProps) {
       return;
     }
 
+    if (state.kind === 'placing_text') {
+      setEditingTextId(state.nodeId);
+      return;
+    }
+
     if (state.kind === 'creating') {
       const node = doc.nodes[state.nodeId];
       if (!node) return;
@@ -562,6 +575,11 @@ export function DesignCanvas(props: DesignCanvasProps) {
     const state = interactionRef.current;
     interactionRef.current = { kind: 'idle' };
     setSnapGuides([]);
+
+    if (state.kind === 'placing_text') {
+      setEditingTextId(state.nodeId);
+      return;
+    }
 
     if (state.kind === 'creating') {
       const node = doc.nodes[state.nodeId];
@@ -695,6 +713,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
 
       {editingNode && editingBounds && (
         <textarea
+          ref={inlineTextRef}
           autoFocus
           aria-label="Edit text node"
           value={editingNode.characters ?? ''}

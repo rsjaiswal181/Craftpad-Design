@@ -5,7 +5,16 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-const IGNORE_DIRS = new Set(['node_modules', '.git', 'dist', 'release', '.package-stage']);
+const IGNORE_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'release',
+  '.package-stage',
+  'playwright-report',
+  'test-results',
+  'blob-report',
+]);
 
 function walk(dir, out = []) {
   for (const entry of readdirSync(dir)) {

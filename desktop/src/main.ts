@@ -42,7 +42,9 @@ function resolveClientDistDir(): string {
 
 async function bootLocalServer(): Promise<void> {
   const clientDistDir = resolveClientDistDir();
-  const dataDir = join(app.getPath('userData'), 'craftpad-data');
+  const dataDir = process.env.CRAFTPAD_USER_DATA_DIR
+    ? join(process.env.CRAFTPAD_USER_DATA_DIR, 'craftpad-data')
+    : join(app.getPath('userData'), 'craftpad-data');
   const dynamicImport = new Function('specifier', 'return import(specifier)') as (
     s: string,
   ) => Promise<{
@@ -138,6 +140,14 @@ function createTab(url = serverUrl, initialTitle = 'Workspace'): string {
   view.webContents.on('page-title-updated', (_e, title) => {
     entry.title = title.replace(' — Design. Create. Collaborate.', '') || 'craftPadDesign';
     broadcastTabsToShell();
+  });
+
+  // Crash recovery: automatically reload the view if the renderer process terminates unexpectedly
+  view.webContents.on('render-process-gone', (_event, details) => {
+    console.error(`[craftPadDesign] Renderer exited (${details.reason}); recovering tab ${id}`);
+    if (details.reason !== 'clean-exit') {
+      view.webContents.loadURL(targetUrl).catch(() => undefined);
+    }
   });
 
   view.webContents.loadURL(targetUrl).catch(() => undefined);
@@ -373,7 +383,55 @@ ipcMain.handle('web:save-craftpad', async (e, filename: string, contents: string
 
 app.setAsDefaultProtocolClient('craftpad');
 
+async function handleDeepLinkUrl(rawUrl: string): Promise<void> {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'craftpad:') return;
+    const projectParam = parsed.searchParams.get('project');
+    if (projectParam && /^[a-zA-Z0-9_-]{1,80}$/.test(projectParam)) {
+      if (mainWindow && serverUrl) {
+        createTab(`${serverUrl}/?project=${encodeURIComponent(projectParam)}`, 'Project');
+        mainWindow.focus();
+      }
+    }
+  } catch {
+    // Ignore malformed external URLs
+  }
+}
+
+async function handleOpenCraftpadPath(filePath: string): Promise<void> {
+  try {
+    const info = await stat(filePath);
+    if (info.size > MAX_IMPORT_BYTES) return;
+    const raw = await readFile(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    const check = validateDesignDocument(parsed);
+    if (check.ok && desktopStore) {
+      const project = await desktopStore.createProject({ document: check.document });
+      if (mainWindow) {
+        createTab(`${serverUrl}/?project=${encodeURIComponent(project.id)}`, project.name);
+        mainWindow.focus();
+      }
+    }
+  } catch {
+    // Ignore invalid file open payloads
+  }
+}
+
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  void handleDeepLinkUrl(url);
+});
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  void handleOpenCraftpadPath(filePath);
+});
+
 app.whenReady().then(async () => {
+  if (process.env.CRAFTPAD_USER_DATA_DIR) {
+    app.setPath('userData', process.env.CRAFTPAD_USER_DATA_DIR);
+  }
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
     callback(false);
   });
@@ -381,6 +439,12 @@ app.whenReady().then(async () => {
   await bootLocalServer();
   installAppMenu();
   createMainWindow();
+
+  // Handle initial Windows/Linux deep-link or .craftpad file CLI argument if present
+  const argUrl = process.argv.find((arg) => arg.startsWith('craftpad://'));
+  if (argUrl) void handleDeepLinkUrl(argUrl);
+  const argFile = process.argv.find((arg) => arg.endsWith('.craftpad'));
+  if (argFile) void handleOpenCraftpadPath(argFile);
 
   app.on('activate', () => {
     if (!mainWindow) createMainWindow();

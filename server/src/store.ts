@@ -15,6 +15,8 @@ import {
 export class ProjectStore {
   private readonly projectsDir: string;
   private readonly cache = new Map<string, DesignDocument>();
+  private readonly writeChains = new Map<string, Promise<void>>();
+  private tempSeq = 0;
   private initialized = false;
 
   constructor(dataDir: string) {
@@ -131,13 +133,22 @@ export class ProjectStore {
       updatedAt: new Date().toISOString(),
     };
     this.cache.set(normalized.id, normalized);
-    const targetPath = join(this.projectsDir, `${normalized.id}.json`);
-    const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(tempPath, JSON.stringify(normalized, null, 2), {
-      encoding: 'utf8',
-      mode: 0o600,
-    });
-    await rename(tempPath, targetPath);
+    const snapshot = JSON.stringify(normalized, null, 2);
+    const seq = ++this.tempSeq;
+    const prev = this.writeChains.get(normalized.id) ?? Promise.resolve();
+    const nextWrite = prev
+      .catch(() => undefined)
+      .then(async () => {
+        const targetPath = join(this.projectsDir, `${normalized.id}.json`);
+        const tempPath = `${targetPath}.${process.pid}.${Date.now()}.${seq}.tmp`;
+        await writeFile(tempPath, snapshot, {
+          encoding: 'utf8',
+          mode: 0o600,
+        });
+        await rename(tempPath, targetPath);
+      });
+    this.writeChains.set(normalized.id, nextWrite);
+    await nextWrite;
     return structuredClone(normalized);
   }
 

@@ -48,9 +48,15 @@
     "package:win": "npm run build:desktop && npm --workspace=desktop run package:win",
     "test:unit": "npm run build:shared && npm --workspace=client test",
     "test:integration": "npm run build:shared && npm --workspace=server test",
+    "test:e2e:browser": "playwright test --project=browser",
+    "test:e2e:electron": "playwright test --project=electron",
+    "test:e2e": "playwright test",
     "test": "npm run build:shared && npm --workspace=server test && npm --workspace=client test"
   },
   "engines": {
     "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }

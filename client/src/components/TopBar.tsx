@@ -59,15 +59,22 @@ const TOOLS: Array<{ id: ActiveTool; label: string; shortcut: string; Icon: type
 export function TopBar(props: TopBarProps) {
   const { doc, tool, setTool, zoom, setZoom, zoomToFit, theme, toggleTheme } = props;
 
+  const closeExportPopover = () => {
+    const pop = document.getElementById('export-popover') as HTMLElement | null;
+    pop?.hidePopover?.();
+  };
+
   const handleExportCraftpad = () => {
     const safeName = doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
     downloadTextFile(`${safeName}.craftpad`, JSON.stringify(doc, null, 2), 'application/json');
+    closeExportPopover();
   };
 
   const handleExportSvg = () => {
     const safeName = doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
     const svg = exportPageToSvg(doc, doc.activePageId);
     downloadTextFile(`${safeName}.svg`, svg, 'image/svg+xml');
+    closeExportPopover();
   };
 
   return (
@@ -202,7 +209,14 @@ export function TopBar(props: TopBarProps) {
             <span>Export Active Page</span>
             <span>SVG</span>
           </button>
-          <button type="button" className="menu-item" onClick={props.onExportPng}>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              props.onExportPng();
+              closeExportPopover();
+            }}
+          >
             <span>Export Canvas Image</span>
             <span>PNG</span>
           </button>
