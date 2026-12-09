@@ -16,7 +16,11 @@ import {
 } from '@craftpad/shared';
 import { apiFetch } from '../api.js';
 import { booleanCombineNodes, type BooleanOpKind } from '../engine/boolean.js';
-import { computeAutoLayoutPatches, getAbsoluteBounds } from '../engine/geometry.js';
+import {
+  computeConstraintPatches,
+  computeRecursiveAutoLayoutPatches,
+  getAbsoluteBounds,
+} from '../engine/geometry.js';
 
 export type ActiveTool =
   | 'select'
@@ -465,14 +469,37 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
       }
 
       const target = docRef.current?.nodes[nodeId];
+      if (
+        target &&
+        docRef.current &&
+        (patch.width !== undefined || patch.height !== undefined) &&
+        (!existing.layoutMode || existing.layoutMode === 'none') &&
+        (existing.children?.length ?? 0) > 0
+      ) {
+        const cPatches = computeConstraintPatches(
+          docRef.current.nodes,
+          nodeId,
+          existing.width,
+          existing.height,
+          target.width,
+          target.height,
+        );
+        if (cPatches.length > 0) {
+          sendOp({ type: 'batch_update_nodes', updates: cPatches }, false);
+        }
+      }
+
+      const refreshed = docRef.current?.nodes[nodeId];
       const layoutParentId =
-        target?.parentId && docRef.current?.nodes[target.parentId]?.layoutMode && docRef.current?.nodes[target.parentId]?.layoutMode !== 'none'
-          ? target.parentId
-          : target?.layoutMode && target.layoutMode !== 'none'
-            ? target.id
+        refreshed?.parentId &&
+        docRef.current?.nodes[refreshed.parentId]?.layoutMode &&
+        docRef.current?.nodes[refreshed.parentId]?.layoutMode !== 'none'
+          ? refreshed.parentId
+          : refreshed?.layoutMode && refreshed.layoutMode !== 'none'
+            ? refreshed.id
             : null;
       if (layoutParentId && docRef.current) {
-        const patches = computeAutoLayoutPatches(docRef.current.nodes, layoutParentId);
+        const patches = computeRecursiveAutoLayoutPatches(docRef.current.nodes, layoutParentId);
         if (patches.length > 0) {
           sendOp({ type: 'batch_update_nodes', updates: patches }, false);
         }

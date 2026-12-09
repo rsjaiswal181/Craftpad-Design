@@ -13,9 +13,15 @@ export type NodeType =
   | 'component'
   | 'instance';
 
-export type LayoutMode = 'none' | 'horizontal' | 'vertical';
+export type LayoutMode = 'none' | 'horizontal' | 'vertical' | 'grid';
 export type AxisAlign = 'start' | 'center' | 'end' | 'space-between';
 export type SizingMode = 'fixed' | 'hug' | 'fill';
+export type ConstraintAxis = 'min' | 'max' | 'center' | 'stretch' | 'scale';
+
+export interface NodeConstraints {
+  horizontal: ConstraintAxis;
+  vertical: ConstraintAxis;
+}
 
 export interface SolidPaint {
   type: 'solid';
@@ -160,8 +166,12 @@ export interface DesignNode {
   sides?: number;
   innerRadiusRatio?: number;
   imageUrl?: string;
-  // Auto-layout properties (for frame / component / child sizing)
+  // Auto-layout & responsive constraints
   layoutMode?: LayoutMode;
+  layoutWrap?: 'nowrap' | 'wrap';
+  gridColumns?: number;
+  gridColumnGap?: number;
+  layoutPositioning?: 'auto' | 'absolute';
   itemSpacing?: number;
   paddingTop?: number;
   paddingRight?: number;
@@ -171,6 +181,11 @@ export interface DesignNode {
   counterAxisAlign?: AxisAlign;
   sizingHorizontal?: SizingMode;
   sizingVertical?: SizingMode;
+  minWidth?: number;
+  maxWidth?: number;
+  minHeight?: number;
+  maxHeight?: number;
+  constraints?: NodeConstraints;
   // Text properties
   characters?: string;
   fontSize?: number;

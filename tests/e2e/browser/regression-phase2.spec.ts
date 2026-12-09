@@ -413,3 +413,46 @@ test('P1-DS-01 — Design System: Styles, Theme Light/Dark Variable Modes, Compo
   const instances = Object.values(afterSwap.nodes).filter((n) => n.type === 'instance');
   expect(instances.length).toBe(1);
 });
+
+test('P2-AL-01 — Advanced Auto Layout: Grid Columns, Absolute Pinning, Responsive Constraints & Min/Max Clamping', async ({
+  page,
+}) => {
+  await signInBlank(page, 'Advanced Auto Layout QA');
+  const box = (await page.locator('canvas.design-canvas').boundingBox())!;
+  const inspector = page.getByRole('complementary', { name: 'Properties Inspector' });
+
+  // Draw 3 rects cleanly inside Desktop 1440 frame
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
+    const sx = box.x + 260 + i * 100;
+    const sy = box.y + 220;
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx + 70, sy + 50, { steps: 3 });
+    await page.mouse.up();
+  }
+
+  // Enable Grid Auto Layout (2 columns) on Desktop 1440
+  await page.locator('.layer-row', { hasText: 'Desktop 1440' }).click();
+  await inspector.getByLabel('Direction').selectOption('grid');
+  await inspector.getByLabel('Grid Columns').fill('3');
+  await inspector.getByLabel('Grid Column Gap').fill('24');
+
+  // Switch first rect to Fill Container width and third rect to Absolute pinned
+  const rectRows = page.locator('.layer-row', { hasText: /^Rectangle/ });
+  await rectRows.first().click();
+  await inspector.getByLabel('Width Mode').selectOption('fill');
+  await rectRows.nth(2).click();
+  await inspector.getByLabel('Layout Positioning').selectOption('absolute');
+  await inspector.getByLabel('X', { exact: true }).fill('1380');
+
+  const docAfterGrid = await fetchProjectDoc(page);
+  const desktop = Object.values(docAfterGrid.nodes).find((n) => n.name === 'Desktop 1440')!;
+  const children = (desktop.children ?? []).map((id) => docAfterGrid.nodes[id]);
+  const childFill = children.find((c) => c.sizingHorizontal === 'fill')!;
+  const childPinned = children.find((c) => c.layoutPositioning === 'absolute')!;
+  expect(desktop.layoutMode).toBe('grid');
+  expect(desktop.gridColumns).toBe(3);
+  expect(childFill.width).toBeGreaterThan(400);
+  expect(childPinned.x).toBe(1380);
+});

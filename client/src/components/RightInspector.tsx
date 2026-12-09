@@ -5,6 +5,7 @@ import {
   FRAME_PRESETS,
   type AxisAlign,
   type ComponentDef,
+  type ConstraintAxis,
   type DesignDocument,
   type DesignNode,
   type LayoutMode,
@@ -743,6 +744,76 @@ export function RightInspector(props: RightInspectorProps) {
                       <option value="fill">Fill Container</option>
                     </select>
                   </label>
+                  <label className="field-label">
+                    Positioning
+                    <select
+                      aria-label="Layout Positioning"
+                      className="field-input"
+                      value={node.layoutPositioning ?? 'auto'}
+                      onChange={(e) =>
+                        onUpdateNode(node.id, {
+                          layoutPositioning: e.target.value as 'auto' | 'absolute',
+                        })
+                      }
+                    >
+                      <option value="auto">Auto Flow</option>
+                      <option value="absolute">Absolute (Pinned)</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            )}
+
+          {node.parentId &&
+            (!doc.nodes[node.parentId]?.layoutMode ||
+              doc.nodes[node.parentId]?.layoutMode === 'none') && (
+              <div className="panel-section">
+                <h3 className="panel-title">Responsive Constraints</h3>
+                <div className="field-grid">
+                  <label className="field-label">
+                    Horiz Constraint
+                    <select
+                      aria-label="Horizontal Constraint"
+                      className="field-input"
+                      value={node.constraints?.horizontal ?? 'min'}
+                      onChange={(e) =>
+                        onUpdateNode(node.id, {
+                          constraints: {
+                            horizontal: e.target.value as ConstraintAxis,
+                            vertical: node.constraints?.vertical ?? 'min',
+                          },
+                        })
+                      }
+                    >
+                      <option value="min">Left</option>
+                      <option value="max">Right</option>
+                      <option value="center">Center</option>
+                      <option value="stretch">Left & Right (Stretch)</option>
+                      <option value="scale">Scale</option>
+                    </select>
+                  </label>
+                  <label className="field-label">
+                    Vert Constraint
+                    <select
+                      aria-label="Vertical Constraint"
+                      className="field-input"
+                      value={node.constraints?.vertical ?? 'min'}
+                      onChange={(e) =>
+                        onUpdateNode(node.id, {
+                          constraints: {
+                            horizontal: node.constraints?.horizontal ?? 'min',
+                            vertical: e.target.value as ConstraintAxis,
+                          },
+                        })
+                      }
+                    >
+                      <option value="min">Top</option>
+                      <option value="max">Bottom</option>
+                      <option value="center">Center</option>
+                      <option value="stretch">Top & Bottom (Stretch)</option>
+                      <option value="scale">Scale</option>
+                    </select>
+                  </label>
                 </div>
               </div>
             )}
@@ -756,13 +827,18 @@ export function RightInspector(props: RightInspectorProps) {
                   <select
                     className="field-input"
                     value={node.layoutMode ?? 'none'}
-                    onChange={(e) =>
-                      onUpdateNode(node.id, { layoutMode: e.target.value as LayoutMode })
-                    }
+                    onChange={(e) => {
+                      const nextMode = e.target.value as LayoutMode;
+                      onUpdateNode(node.id, {
+                        layoutMode: nextMode,
+                        ...(nextMode === 'grid' ? { gridColumns: node.gridColumns ?? 2 } : {}),
+                      });
+                    }}
                   >
                     <option value="none">Freeform</option>
                     <option value="horizontal">Horizontal (Row)</option>
                     <option value="vertical">Vertical (Column)</option>
+                    <option value="grid">Grid</option>
                   </select>
                 </label>
                 <label className="field-label">
@@ -777,6 +853,55 @@ export function RightInspector(props: RightInspectorProps) {
                     }
                   />
                 </label>
+                {(node.layoutMode === 'horizontal' || node.layoutMode === 'vertical') && (
+                  <label className="field-label">
+                    Wrap
+                    <select
+                      aria-label="Auto Layout Wrap"
+                      className="field-input"
+                      value={node.layoutWrap ?? 'nowrap'}
+                      onChange={(e) =>
+                        onUpdateNode(node.id, { layoutWrap: e.target.value as 'nowrap' | 'wrap' })
+                      }
+                    >
+                      <option value="nowrap">No Wrap</option>
+                      <option value="wrap">Wrap</option>
+                    </select>
+                  </label>
+                )}
+                {node.layoutMode === 'grid' && (
+                  <>
+                    <label className="field-label">
+                      Columns
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        aria-label="Grid Columns"
+                        className="field-input"
+                        value={node.gridColumns ?? 2}
+                        onChange={(e) =>
+                          onUpdateNode(node.id, {
+                            gridColumns: Math.max(1, Math.min(12, Number(e.target.value))),
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="field-label">
+                      Col Gap
+                      <input
+                        type="number"
+                        min={0}
+                        aria-label="Grid Column Gap"
+                        className="field-input"
+                        value={node.gridColumnGap ?? node.itemSpacing ?? 12}
+                        onChange={(e) =>
+                          onUpdateNode(node.id, { gridColumnGap: Math.max(0, Number(e.target.value)) })
+                        }
+                      />
+                    </label>
+                  </>
+                )}
                 <label className="field-label">
                   Pad X
                   <input
@@ -801,6 +926,32 @@ export function RightInspector(props: RightInspectorProps) {
                       const v = Math.max(0, Number(e.target.value));
                       onUpdateNode(node.id, { paddingTop: v, paddingBottom: v });
                     }}
+                  />
+                </label>
+                <label className="field-label">
+                  Pad Top
+                  <input
+                    type="number"
+                    min={0}
+                    aria-label="Pad Top"
+                    className="field-input"
+                    value={node.paddingTop ?? 16}
+                    onChange={(e) =>
+                      onUpdateNode(node.id, { paddingTop: Math.max(0, Number(e.target.value)) })
+                    }
+                  />
+                </label>
+                <label className="field-label">
+                  Pad Bottom
+                  <input
+                    type="number"
+                    min={0}
+                    aria-label="Pad Bottom"
+                    className="field-input"
+                    value={node.paddingBottom ?? 16}
+                    onChange={(e) =>
+                      onUpdateNode(node.id, { paddingBottom: Math.max(0, Number(e.target.value)) })
+                    }
                   />
                 </label>
                 <label className="field-label">
@@ -857,6 +1008,38 @@ export function RightInspector(props: RightInspectorProps) {
                     <option value="fixed">Fixed</option>
                     <option value="hug">Hug Contents</option>
                   </select>
+                </label>
+                <label className="field-label">
+                  Min Width
+                  <input
+                    type="number"
+                    min={1}
+                    aria-label="Min Width"
+                    className="field-input"
+                    value={node.minWidth ?? ''}
+                    placeholder="Auto"
+                    onChange={(e) =>
+                      onUpdateNode(node.id, {
+                        minWidth: e.target.value ? Math.max(1, Number(e.target.value)) : undefined,
+                      })
+                    }
+                  />
+                </label>
+                <label className="field-label">
+                  Max Width
+                  <input
+                    type="number"
+                    min={1}
+                    aria-label="Max Width"
+                    className="field-input"
+                    value={node.maxWidth ?? ''}
+                    placeholder="None"
+                    onChange={(e) =>
+                      onUpdateNode(node.id, {
+                        maxWidth: e.target.value ? Math.max(1, Number(e.target.value)) : undefined,
+                      })
+                    }
+                  />
                 </label>
               </div>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>

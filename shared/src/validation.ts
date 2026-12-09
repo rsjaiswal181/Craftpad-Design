@@ -412,8 +412,46 @@ export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
   }
   const safeImg = sanitizeImageDataUrl(src.imageUrl);
   if (safeImg) patch.imageUrl = safeImg;
-  if (src.layoutMode === 'none' || src.layoutMode === 'horizontal' || src.layoutMode === 'vertical') {
+  if (
+    src.layoutMode === 'none' ||
+    src.layoutMode === 'horizontal' ||
+    src.layoutMode === 'vertical' ||
+    src.layoutMode === 'grid'
+  ) {
     patch.layoutMode = src.layoutMode;
+  }
+  if (src.layoutWrap === 'nowrap' || src.layoutWrap === 'wrap') {
+    patch.layoutWrap = src.layoutWrap;
+  }
+  if (typeof src.gridColumns === 'number' && Number.isFinite(src.gridColumns)) {
+    patch.gridColumns = Math.max(1, Math.min(12, Math.round(src.gridColumns)));
+  }
+  if (typeof src.gridColumnGap === 'number' && Number.isFinite(src.gridColumnGap)) {
+    patch.gridColumnGap = Math.max(0, Math.min(500, src.gridColumnGap));
+  }
+  if (src.layoutPositioning === 'auto' || src.layoutPositioning === 'absolute') {
+    patch.layoutPositioning = src.layoutPositioning;
+  }
+  if (typeof src.minWidth === 'number' && Number.isFinite(src.minWidth)) {
+    patch.minWidth = Math.max(1, Math.min(50000, src.minWidth));
+  }
+  if (typeof src.maxWidth === 'number' && Number.isFinite(src.maxWidth)) {
+    patch.maxWidth = Math.max(1, Math.min(50000, src.maxWidth));
+  }
+  if (typeof src.minHeight === 'number' && Number.isFinite(src.minHeight)) {
+    patch.minHeight = Math.max(1, Math.min(50000, src.minHeight));
+  }
+  if (typeof src.maxHeight === 'number' && Number.isFinite(src.maxHeight)) {
+    patch.maxHeight = Math.max(1, Math.min(50000, src.maxHeight));
+  }
+  if (src.constraints && typeof src.constraints === 'object' && !Array.isArray(src.constraints)) {
+    const c = src.constraints as Record<string, unknown>;
+    const validAxis = (v: unknown) =>
+      v === 'max' || v === 'center' || v === 'stretch' || v === 'scale' ? v : 'min';
+    patch.constraints = {
+      horizontal: validAxis(c.horizontal),
+      vertical: validAxis(c.vertical),
+    };
   }
   if (typeof src.itemSpacing === 'number' && Number.isFinite(src.itemSpacing)) {
     patch.itemSpacing = Math.max(0, Math.min(1000, src.itemSpacing));
@@ -567,6 +605,15 @@ function validateNode(raw: unknown): DesignNode | null {
       ? { children: r.children.filter((c): c is string => isSafeIdentifier(c)) }
       : {}),
     ...(patch.layoutMode ? { layoutMode: patch.layoutMode } : {}),
+    ...(patch.layoutWrap ? { layoutWrap: patch.layoutWrap } : {}),
+    ...(patch.gridColumns !== undefined ? { gridColumns: patch.gridColumns } : {}),
+    ...(patch.gridColumnGap !== undefined ? { gridColumnGap: patch.gridColumnGap } : {}),
+    ...(patch.layoutPositioning ? { layoutPositioning: patch.layoutPositioning } : {}),
+    ...(patch.minWidth !== undefined ? { minWidth: patch.minWidth } : {}),
+    ...(patch.maxWidth !== undefined ? { maxWidth: patch.maxWidth } : {}),
+    ...(patch.minHeight !== undefined ? { minHeight: patch.minHeight } : {}),
+    ...(patch.maxHeight !== undefined ? { maxHeight: patch.maxHeight } : {}),
+    ...(patch.constraints ? { constraints: patch.constraints } : {}),
     ...(patch.itemSpacing !== undefined ? { itemSpacing: patch.itemSpacing } : {}),
     ...(patch.paddingTop !== undefined ? { paddingTop: patch.paddingTop } : {}),
     ...(patch.paddingRight !== undefined ? { paddingRight: patch.paddingRight } : {}),

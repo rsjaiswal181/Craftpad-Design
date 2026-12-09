@@ -522,6 +522,13 @@ export function computeSnapGuides(
   return { dx, dy, guides };
 }
 
+function clampDim(value: number, minVal?: number, maxVal?: number): number {
+  let out = Math.max(1, Math.round(value));
+  if (minVal !== undefined && Number.isFinite(minVal)) out = Math.max(Math.round(minVal), out);
+  if (maxVal !== undefined && Number.isFinite(maxVal)) out = Math.min(Math.round(maxVal), out);
+  return out;
+}
+
 export function computeAutoLayoutPatches(
   nodes: Record<string, DesignNode>,
   containerId: string,
@@ -529,7 +536,8 @@ export function computeAutoLayoutPatches(
   const container = nodes[containerId];
   if (!container || !container.layoutMode || container.layoutMode === 'none') return [];
   const childIds = container.children ?? [];
-  const children = childIds.map((id) => nodes[id]).filter((n): n is DesignNode => Boolean(n));
+  const allChildren = childIds.map((id) => nodes[id]).filter((n): n is DesignNode => Boolean(n));
+  const children = allChildren.filter((n) => n.layoutPositioning !== 'absolute');
   if (children.length === 0) return [];
 
   const padTop = container.paddingTop ?? 16;
@@ -539,15 +547,167 @@ export function computeAutoLayoutPatches(
   const gap = container.itemSpacing ?? 12;
   const primaryAlign = container.primaryAxisAlign ?? 'start';
   const align = container.counterAxisAlign ?? 'start';
-  const isRow = container.layoutMode === 'horizontal';
 
+  // Grid Auto Layout
+  if (container.layoutMode === 'grid') {
+    const cols = Math.max(1, Math.min(12, container.gridColumns ?? 2));
+    const colGap = container.gridColumnGap ?? gap;
+    const rowGap = gap;
+    const innerW = Math.max(40, container.width - padLeft - padRight);
+    const trackW = Math.max(8, (innerW - colGap * (cols - 1)) / cols);
+    const patches: Array<{ nodeId: string; patch: Partial<DesignNode> }> = [];
+    let cursorY = padTop;
+
+    for (let start = 0; start < children.length; start += cols) {
+      const row = children.slice(start, start + cols);
+      let rowMaxH = 0;
+      for (const child of row) {
+        rowMaxH = Math.max(rowMaxH, child.height);
+      }
+      for (let cIdx = 0; cIdx < row.length; cIdx++) {
+        const child = row[cIdx];
+        const nextW =
+          child.sizingHorizontal === 'fill'
+            ? clampDim(trackW, child.minWidth, child.maxWidth)
+            : clampDim(child.width, child.minWidth, child.maxWidth);
+        const nextH =
+          child.sizingVertical === 'fill'
+            ? clampDim(rowMaxH, child.minHeight, child.maxHeight)
+            : clampDim(child.height, child.minHeight, child.maxHeight);
+        let xOff = 0;
+        if (align === 'center') xOff = (trackW - nextW) / 2;
+        else if (align === 'end') xOff = trackW - nextW;
+        let yOff = 0;
+        if (align === 'center') yOff = (rowMaxH - nextH) / 2;
+        else if (align === 'end') yOff = rowMaxH - nextH;
+
+        patches.push({
+          nodeId: child.id,
+          patch: {
+            x: Math.round(padLeft + cIdx * (trackW + colGap) + xOff),
+            y: Math.round(cursorY + yOff),
+            ...(nextW !== child.width ? { width: nextW } : {}),
+            ...(nextH !== child.height ? { height: nextH } : {}),
+          },
+        });
+      }
+      cursorY += rowMaxH + rowGap;
+    }
+
+    const totalH = cursorY - rowGap + padBottom;
+    const nextH = clampDim(
+      container.sizingVertical === 'hug' ? Math.max(40, totalH) : Math.max(container.height, totalH),
+      container.minHeight,
+      container.maxHeight,
+    );
+    const nextW = clampDim(container.width, container.minWidth, container.maxWidth);
+    if (nextW !== container.width || nextH !== container.height) {
+      patches.push({ nodeId: container.id, patch: { width: nextW, height: nextH } });
+    }
+    return patches;
+  }
+
+  const isRow = container.layoutMode === 'horizontal';
+  const isWrap = container.layoutWrap === 'wrap';
   const patches: Array<{ nodeId: string; patch: Partial<DesignNode> }> = [];
+
+  // Wrapped Horizontal / Vertical Auto Layout
+  if (isWrap) {
+    const innerMain = isRow
+      ? Math.max(40, container.width - padLeft - padRight)
+      : Math.max(40, container.height - padTop - padBottom);
+    const lines: DesignNode[][] = [];
+    let currentLine: DesignNode[] = [];
+    let currentMain = 0;
+
+    for (const child of children) {
+      const childMain = isRow ? child.width : child.height;
+      const needed = currentLine.length === 0 ? childMain : currentMain + gap + childMain;
+      if (currentLine.length > 0 && needed > innerMain) {
+        lines.push(currentLine);
+        currentLine = [child];
+        currentMain = childMain;
+      } else {
+        currentLine.push(child);
+        currentMain = needed;
+      }
+    }
+    if (currentLine.length > 0) lines.push(currentLine);
+
+    let crossCursor = isRow ? padTop : padLeft;
+    for (const line of lines) {
+      let lineCross = 0;
+      let lineContentMain = 0;
+      for (const child of line) {
+        lineCross = Math.max(lineCross, isRow ? child.height : child.width);
+        lineContentMain += isRow ? child.width : child.height;
+      }
+      lineContentMain += gap * Math.max(0, line.length - 1);
+      const extraMain = Math.max(0, innerMain - lineContentMain);
+      let mainCursor = isRow ? padLeft : padTop;
+      let effectiveGap = gap;
+      if (primaryAlign === 'center') mainCursor += extraMain / 2;
+      else if (primaryAlign === 'end') mainCursor += extraMain;
+      else if (primaryAlign === 'space-between' && line.length > 1 && extraMain > 0) {
+        effectiveGap = gap + extraMain / (line.length - 1);
+      }
+
+      for (const child of line) {
+        const w = clampDim(child.width, child.minWidth, child.maxWidth);
+        const h = clampDim(child.height, child.minHeight, child.maxHeight);
+        const childCross = isRow ? h : w;
+        let crossOffset = 0;
+        if (align === 'center') crossOffset = (lineCross - childCross) / 2;
+        else if (align === 'end') crossOffset = lineCross - childCross;
+
+        patches.push({
+          nodeId: child.id,
+          patch: {
+            x: Math.round(isRow ? mainCursor : crossCursor + crossOffset),
+            y: Math.round(isRow ? crossCursor + crossOffset : mainCursor),
+            ...(w !== child.width ? { width: w } : {}),
+            ...(h !== child.height ? { height: h } : {}),
+          },
+        });
+        mainCursor += (isRow ? w : h) + effectiveGap;
+      }
+      crossCursor += lineCross + gap;
+    }
+
+    const totalCross = crossCursor - gap + (isRow ? padBottom : padRight);
+    const nextW = isRow
+      ? clampDim(container.width, container.minWidth, container.maxWidth)
+      : clampDim(
+          container.sizingHorizontal === 'hug' ? Math.max(40, totalCross) : Math.max(container.width, totalCross),
+          container.minWidth,
+          container.maxWidth,
+        );
+    const nextH = isRow
+      ? clampDim(
+          container.sizingVertical === 'hug' ? Math.max(40, totalCross) : Math.max(container.height, totalCross),
+          container.minHeight,
+          container.maxHeight,
+        )
+      : clampDim(container.height, container.minHeight, container.maxHeight);
+    patches.push({ nodeId: container.id, patch: { width: nextW, height: nextH } });
+    return patches;
+  }
+
+  // Standard single-axis Row / Column Auto Layout with main-axis Fill distribution + min/max clamping
   let maxCross = 0;
-  let sumChildMain = 0;
+  let sumFixedMain = 0;
+  const fillMainIds = new Set<string>();
 
   for (const child of children) {
-    maxCross = Math.max(maxCross, isRow ? child.height : child.width);
-    sumChildMain += isRow ? child.width : child.height;
+    const childW = clampDim(child.width, child.minWidth, child.maxWidth);
+    const childH = clampDim(child.height, child.minHeight, child.maxHeight);
+    maxCross = Math.max(maxCross, isRow ? childH : childW);
+    const isFillMain = isRow ? child.sizingHorizontal === 'fill' : child.sizingVertical === 'fill';
+    if (isFillMain) {
+      fillMainIds.add(child.id);
+    } else {
+      sumFixedMain += isRow ? childW : childH;
+    }
   }
 
   const innerCross = isRow
@@ -562,6 +722,28 @@ export function computeAutoLayoutPatches(
     ? Math.max(0, container.width - padLeft - padRight)
     : Math.max(0, container.height - padTop - padBottom);
 
+  const remainingMainForFill = Math.max(
+    8 * fillMainIds.size,
+    innerMain - sumFixedMain - gap * Math.max(0, children.length - 1),
+  );
+  const perFillMain = fillMainIds.size > 0 ? remainingMainForFill / fillMainIds.size : 0;
+
+  let sumChildMain = 0;
+  const resolvedDims = children.map((child) => {
+    let w = clampDim(child.width, child.minWidth, child.maxWidth);
+    let h = clampDim(child.height, child.minHeight, child.maxHeight);
+    if (isRow) {
+      if (child.sizingHorizontal === 'fill') w = clampDim(perFillMain, child.minWidth, child.maxWidth);
+      if (child.sizingVertical === 'fill') h = clampDim(Math.max(8, innerCross), child.minHeight, child.maxHeight);
+      sumChildMain += w;
+    } else {
+      if (child.sizingVertical === 'fill') h = clampDim(perFillMain, child.minHeight, child.maxHeight);
+      if (child.sizingHorizontal === 'fill') w = clampDim(Math.max(8, innerCross), child.minWidth, child.maxWidth);
+      sumChildMain += h;
+    }
+    return { child, w, h };
+  });
+
   const contentMain = sumChildMain + gap * Math.max(0, children.length - 1);
   let effectiveGap = gap;
   let cursor = isRow ? padLeft : padTop;
@@ -574,18 +756,9 @@ export function computeAutoLayoutPatches(
     effectiveGap = gap + extraMain / (children.length - 1);
   }
 
-  for (const child of children) {
+  for (const { child, w, h } of resolvedDims) {
     let crossPos = isRow ? padTop : padLeft;
-    let childW = child.width;
-    let childH = child.height;
-
-    if (isRow && child.sizingVertical === 'fill') {
-      childH = Math.max(8, Math.round(innerCross));
-    } else if (!isRow && child.sizingHorizontal === 'fill') {
-      childW = Math.max(8, Math.round(innerCross));
-    }
-
-    const childCross = isRow ? childH : childW;
+    const childCross = isRow ? h : w;
     if (align === 'center') {
       crossPos += (innerCross - childCross) / 2;
     } else if (align === 'end') {
@@ -598,39 +771,61 @@ export function computeAutoLayoutPatches(
         patch: {
           x: Math.round(cursor),
           y: Math.round(crossPos),
-          ...(childH !== child.height ? { height: childH } : {}),
+          ...(w !== child.width ? { width: w } : {}),
+          ...(h !== child.height ? { height: h } : {}),
         },
       });
-      cursor += childW + effectiveGap;
+      cursor += w + effectiveGap;
     } else {
       patches.push({
         nodeId: child.id,
         patch: {
           x: Math.round(crossPos),
           y: Math.round(cursor),
-          ...(childW !== child.width ? { width: childW } : {}),
+          ...(w !== child.width ? { width: w } : {}),
+          ...(h !== child.height ? { height: h } : {}),
         },
       });
-      cursor += childH + effectiveGap;
+      cursor += h + effectiveGap;
     }
   }
 
   const packedMain = sumChildMain + gap * Math.max(0, children.length - 1) + (isRow ? padLeft + padRight : padTop + padBottom);
   const packedCross = maxCross + (isRow ? padTop + padBottom : padLeft + padRight);
   const nextWidth = isRow
-    ? container.sizingHorizontal === 'hug'
-      ? Math.max(40, Math.round(packedMain))
-      : Math.max(container.width, Math.round(packedMain))
-    : container.sizingHorizontal === 'hug'
-      ? Math.max(40, Math.round(packedCross))
-      : Math.max(container.width, Math.round(packedCross));
+    ? clampDim(
+        container.sizingHorizontal === 'hug'
+          ? Math.max(40, packedMain)
+          : fillMainIds.size > 0
+            ? container.width
+            : Math.max(container.width, packedMain),
+        container.minWidth,
+        container.maxWidth,
+      )
+    : clampDim(
+        container.sizingHorizontal === 'hug'
+          ? Math.max(40, packedCross)
+          : Math.max(container.width, packedCross),
+        container.minWidth,
+        container.maxWidth,
+      );
   const nextHeight = isRow
-    ? container.sizingVertical === 'hug'
-      ? Math.max(40, Math.round(packedCross))
-      : Math.max(container.height, Math.round(packedCross))
-    : container.sizingVertical === 'hug'
-      ? Math.max(40, Math.round(packedMain))
-      : Math.max(container.height, Math.round(packedMain));
+    ? clampDim(
+        container.sizingVertical === 'hug'
+          ? Math.max(40, packedCross)
+          : Math.max(container.height, packedCross),
+        container.minHeight,
+        container.maxHeight,
+      )
+    : clampDim(
+        container.sizingVertical === 'hug'
+          ? Math.max(40, packedMain)
+          : fillMainIds.size > 0
+            ? container.height
+            : Math.max(container.height, packedMain),
+        container.minHeight,
+        container.maxHeight,
+      );
 
   patches.push({
     nodeId: container.id,
@@ -640,5 +835,104 @@ export function computeAutoLayoutPatches(
     },
   });
 
+  return patches;
+}
+
+export function computeRecursiveAutoLayoutPatches(
+  nodes: Record<string, DesignNode>,
+  rootContainerId: string,
+): Array<{ nodeId: string; patch: Partial<DesignNode> }> {
+  const working: Record<string, DesignNode> = { ...nodes };
+  const merged = new Map<string, Partial<DesignNode>>();
+
+  const applyAndRecord = (cid: string) => {
+    const stepPatches = computeAutoLayoutPatches(working, cid);
+    for (const { nodeId, patch } of stepPatches) {
+      working[nodeId] = { ...working[nodeId], ...patch };
+      merged.set(nodeId, { ...(merged.get(nodeId) ?? {}), ...patch });
+    }
+  };
+
+  // 1. Bottom-up pass inside descendant Auto Layout sub-containers
+  const visitDescendants = (id: string) => {
+    const n = working[id];
+    if (!n) return;
+    for (const cid of n.children ?? []) {
+      visitDescendants(cid);
+    }
+    if (n.layoutMode && n.layoutMode !== 'none') {
+      applyAndRecord(id);
+    }
+  };
+  visitDescendants(rootContainerId);
+
+  // 2. Propagate upward through ancestor Auto Layout frames
+  let ancestorId = working[rootContainerId]?.parentId ?? null;
+  let hops = 0;
+  while (ancestorId && working[ancestorId] && hops++ < 24) {
+    if (working[ancestorId].layoutMode && working[ancestorId].layoutMode !== 'none') {
+      applyAndRecord(ancestorId);
+    }
+    ancestorId = working[ancestorId].parentId;
+  }
+
+  return [...merged.entries()].map(([nodeId, patch]) => ({ nodeId, patch }));
+}
+
+export function computeConstraintPatches(
+  nodes: Record<string, DesignNode>,
+  parentId: string,
+  oldW: number,
+  oldH: number,
+  newW: number,
+  newH: number,
+): Array<{ nodeId: string; patch: Partial<DesignNode> }> {
+  const parent = nodes[parentId];
+  if (!parent || (parent.layoutMode && parent.layoutMode !== 'none')) return [];
+  if (oldW === newW && oldH === newH) return [];
+  const dw = newW - oldW;
+  const dh = newH - oldH;
+  const sx = oldW > 0 ? newW / oldW : 1;
+  const sy = oldH > 0 ? newH / oldH : 1;
+
+  const patches: Array<{ nodeId: string; patch: Partial<DesignNode> }> = [];
+  for (const cid of parent.children ?? []) {
+    const child = nodes[cid];
+    if (!child?.constraints) continue;
+    const patch: Partial<DesignNode> = {};
+    switch (child.constraints.horizontal) {
+      case 'max':
+        patch.x = Math.round(child.x + dw);
+        break;
+      case 'center':
+        patch.x = Math.round(child.x + dw / 2);
+        break;
+      case 'stretch':
+        patch.width = clampDim(child.width + dw, child.minWidth, child.maxWidth);
+        break;
+      case 'scale':
+        patch.x = Math.round(child.x * sx);
+        patch.width = clampDim(child.width * sx, child.minWidth, child.maxWidth);
+        break;
+    }
+    switch (child.constraints.vertical) {
+      case 'max':
+        patch.y = Math.round(child.y + dh);
+        break;
+      case 'center':
+        patch.y = Math.round(child.y + dh / 2);
+        break;
+      case 'stretch':
+        patch.height = clampDim(child.height + dh, child.minHeight, child.maxHeight);
+        break;
+      case 'scale':
+        patch.y = Math.round(child.y * sy);
+        patch.height = clampDim(child.height * sy, child.minHeight, child.maxHeight);
+        break;
+    }
+    if (Object.keys(patch).length > 0) {
+      patches.push({ nodeId: child.id, patch });
+    }
+  }
   return patches;
 }

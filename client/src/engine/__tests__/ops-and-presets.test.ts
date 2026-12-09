@@ -11,6 +11,8 @@ import { buildPdfFromJpeg, exportNodeToCss, exportPageToSvg } from '../export.js
 import { booleanCombineNodes } from '../boolean.js';
 import {
   computeAutoLayoutPatches,
+  computeConstraintPatches,
+  computeRecursiveAutoLayoutPatches,
   computeSnapGuides,
   getAbsoluteBounds,
   hitTestPage,
@@ -783,5 +785,153 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
       targetComponentId: 'cmp_secondary',
     });
     expect(opCheck.ok).toBe(true);
+  });
+
+  it('calculates Grid Auto Layout, Wrap, Absolute exclusion, Min/Max clamping, Recursive Nested Reflow & Constraints', () => {
+    const baseNode = (id: string, parentId: string | null, w: number, h: number) => ({
+      id,
+      type: 'rect' as const,
+      name: id,
+      parentId,
+      x: 0,
+      y: 0,
+      width: w,
+      height: h,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      fills: [{ type: 'solid' as const, color: '#6366f1', opacity: 1, visible: true }],
+      strokes: [],
+      effects: [],
+    });
+
+    // 1. Grid Auto Layout with 2 columns + Fill children + Absolute pinned badge
+    const gridNodes = {
+      grid_box: {
+        ...baseNode('grid_box', null, 340, 200),
+        type: 'frame' as const,
+        layoutMode: 'grid' as const,
+        gridColumns: 2,
+        gridColumnGap: 20,
+        itemSpacing: 16,
+        paddingTop: 20,
+        paddingRight: 20,
+        paddingBottom: 20,
+        paddingLeft: 20,
+        sizingVertical: 'hug' as const,
+        children: ['g1', 'g2', 'g3', 'g_abs'],
+      },
+      g1: { ...baseNode('g1', 'grid_box', 80, 50), sizingHorizontal: 'fill' as const },
+      g2: { ...baseNode('g2', 'grid_box', 80, 70), sizingHorizontal: 'fill' as const },
+      g3: { ...baseNode('g3', 'grid_box', 60, 40), sizingHorizontal: 'fill' as const },
+      g_abs: {
+        ...baseNode('g_abs', 'grid_box', 24, 24),
+        layoutPositioning: 'absolute' as const,
+        x: 310,
+        y: 8,
+      },
+    };
+    const gPatches = computeAutoLayoutPatches(gridNodes, 'grid_box');
+    const byId = Object.fromEntries(gPatches.map((p) => [p.nodeId, p.patch]));
+    // Track width = (340 - 40 - 20) / 2 = 140
+    expect(byId['g1']).toEqual({ x: 20, y: 20, width: 140 });
+    expect(byId['g2']).toEqual({ x: 180, y: 20, width: 140 });
+    expect(byId['g3']).toEqual({ x: 20, y: 106, width: 140 }); // 20 + rowMaxH(70) + gap(16)
+    expect(byId['g_abs']).toBeUndefined();
+    expect(byId['grid_box'].height).toBe(166); // 106 + 40 + 20
+
+    // 2. Wrap Horizontal Auto Layout across 2 rows
+    const wrapNodes = {
+      wrap_row: {
+        ...baseNode('wrap_row', null, 240, 120),
+        type: 'frame' as const,
+        layoutMode: 'horizontal' as const,
+        layoutWrap: 'wrap' as const,
+        itemSpacing: 10,
+        paddingTop: 10,
+        paddingRight: 10,
+        paddingBottom: 10,
+        paddingLeft: 10,
+        sizingVertical: 'hug' as const,
+        children: ['w1', 'w2', 'w3'],
+      },
+      w1: baseNode('w1', 'wrap_row', 100, 40),
+      w2: baseNode('w2', 'wrap_row', 100, 40),
+      w3: baseNode('w3', 'wrap_row', 100, 50),
+    };
+    const wPatches = Object.fromEntries(
+      computeAutoLayoutPatches(wrapNodes, 'wrap_row').map((p) => [p.nodeId, p.patch]),
+    );
+    expect(wPatches['w1']).toEqual({ x: 10, y: 10 });
+    expect(wPatches['w2']).toEqual({ x: 120, y: 10 });
+    expect(wPatches['w3']).toEqual({ x: 10, y: 60 }); // wrapped onto second line
+    expect(wPatches['wrap_row'].height).toBe(120); // 10 + 40 + 10 + 50 + 10
+
+    // 3. Bottom-up nested Auto Layout propagation
+    const nestedNodes = {
+      outer: {
+        ...baseNode('outer', null, 300, 100),
+        type: 'frame' as const,
+        layoutMode: 'vertical' as const,
+        paddingTop: 16,
+        paddingRight: 16,
+        paddingBottom: 16,
+        paddingLeft: 16,
+        itemSpacing: 12,
+        sizingHorizontal: 'hug' as const,
+        sizingVertical: 'hug' as const,
+        children: ['inner'],
+      },
+      inner: {
+        ...baseNode('inner', 'outer', 120, 40),
+        type: 'frame' as const,
+        layoutMode: 'horizontal' as const,
+        paddingTop: 10,
+        paddingRight: 10,
+        paddingBottom: 10,
+        paddingLeft: 10,
+        itemSpacing: 10,
+        sizingHorizontal: 'hug' as const,
+        sizingVertical: 'hug' as const,
+        children: ['leaf_a', 'leaf_b'],
+      },
+      leaf_a: baseNode('leaf_a', 'inner', 150, 50),
+      leaf_b: baseNode('leaf_b', 'inner', 150, 50),
+    };
+    const nestedPatches = Object.fromEntries(
+      computeRecursiveAutoLayoutPatches(nestedNodes, 'inner').map((p) => [p.nodeId, p.patch]),
+    );
+    expect(nestedPatches['inner'].width).toBe(330); // 10 + 150 + 10 + 150 + 10
+    expect(nestedPatches['outer'].width).toBe(362); // 16 + 330 + 16
+    expect(nestedPatches['outer'].height).toBe(102); // 16 + 70 + 16
+
+    // 4. Responsive Constraints when parent Freeform Frame resizes from 400x300 -> 500x360
+    const freeformNodes = {
+      free: {
+        ...baseNode('free', null, 400, 300),
+        type: 'frame' as const,
+        layoutMode: 'none' as const,
+        children: ['pin_tr', 'stretch_bar'],
+      },
+      pin_tr: {
+        ...baseNode('pin_tr', 'free', 40, 40),
+        x: 340,
+        y: 20,
+        constraints: { horizontal: 'max' as const, vertical: 'center' as const },
+      },
+      stretch_bar: {
+        ...baseNode('stretch_bar', 'free', 200, 100),
+        x: 40,
+        y: 50,
+        maxWidth: 260,
+        constraints: { horizontal: 'stretch' as const, vertical: 'stretch' as const },
+      },
+    };
+    const cPatches = Object.fromEntries(
+      computeConstraintPatches(freeformNodes, 'free', 400, 300, 500, 360).map((p) => [p.nodeId, p.patch]),
+    );
+    expect(cPatches['pin_tr']).toEqual({ x: 440, y: 50 });
+    expect(cPatches['stretch_bar']).toEqual({ width: 260, height: 160 }); // width clamped to maxWidth 260
   });
 });
