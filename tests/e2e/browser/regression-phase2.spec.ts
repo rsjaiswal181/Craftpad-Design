@@ -800,3 +800,43 @@ test('BATCH8-CODECONNECT — Extended Token Types, Aliases, Component Library & 
   expect(Object.values(savedDoc.codeMappings ?? {})).toHaveLength(1);
   expect(Object.values(savedDoc.variables ?? {}).some((v) => v.type === 'spacing' && Boolean(v.aliasOfVarId))).toBe(true);
 });
+
+test('BATCH9-HANDOFF — Multi-Scale PNG, JPG, Tokens JSON, Batch Frames ZIP & Developer Handoff ZIP Exports', async ({
+  page,
+}) => {
+  await signInBlank(page, 'Batch 9 Handoff QA');
+
+  await page.getByRole('button', { name: 'Export Options' }).click();
+  const [png2xDl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Export Canvas Hi-DPI/i }).click(),
+  ]);
+  const pngBytes = await readFile((await png2xDl.path())!);
+  expect(pngBytes.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+  await page.getByRole('button', { name: 'Export Options' }).click();
+  const [jpgDl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Export JPEG Image JPG/i }).click(),
+  ]);
+  const jpgBytes = await readFile((await jpgDl.path())!);
+  expect(jpgBytes.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+
+  await page.getByRole('button', { name: 'Export Options' }).click();
+  const [tokensDl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Export Design Tokens/i }).click(),
+  ]);
+  const tokensText = await readFile((await tokensDl.path())!, 'utf8');
+  expect(JSON.parse(tokensText).project).toBe('Batch 9 Handoff QA');
+
+  await page.getByRole('button', { name: 'Export Options' }).click();
+  const [handoffDl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Developer Handoff Package/i }).click(),
+  ]);
+  const handoffBytes = await readFile((await handoffDl.path())!);
+  expect(handoffBytes.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  expect(handoffBytes.toString('latin1')).toContain('spec/design-tokens.json');
+  expect(handoffBytes.toString('latin1')).toContain('docs/components.md');
+});

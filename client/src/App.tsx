@@ -17,6 +17,11 @@ import {
   exportNodeToSvg,
   exportPageToSvg,
 } from './engine/export.js';
+import {
+  buildBatchFramesZip,
+  buildDeveloperHandoffZip,
+  buildTokensJson,
+} from './engine/handoffPackage.js';
 import { readClipboardDataEvent } from './engine/clipboardParser.js';
 import { getAbsoluteBounds } from './engine/geometry.js';
 import { renderDesignCanvas } from './engine/renderer.js';
@@ -272,14 +277,25 @@ export function App() {
     return offscreen;
   };
 
-  const handleExportPng = () => {
+  const handleExportPng = (scale: 1 | 2 | 3 = 1) => {
     if (!store.doc) return;
-    const offscreen = renderNodesToOffscreenCanvas();
+    const offscreen = renderNodesToOffscreenCanvas(undefined, scale);
     if (!offscreen) return;
     const link = document.createElement('a');
     const safeName = store.doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
-    link.download = `${safeName}.png`;
+    link.download = `${safeName}${scale > 1 ? `@${scale}x` : ''}.png`;
     link.href = offscreen.toDataURL('image/png');
+    link.click();
+  };
+
+  const handleExportJpg = (scale: 1 | 2 | 3 = 2) => {
+    if (!store.doc) return;
+    const offscreen = renderNodesToOffscreenCanvas(undefined, scale);
+    if (!offscreen) return;
+    const link = document.createElement('a');
+    const safeName = store.doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
+    link.download = `${safeName}.jpg`;
+    link.href = offscreen.toDataURL('image/jpeg', 0.92);
     link.click();
   };
 
@@ -292,7 +308,32 @@ export function App() {
     downloadBytesFile(`${safeName}.pdf`, pdfBytes, 'application/pdf');
   };
 
-  const handleExportSelectedAsset = (nodeId: string, format: 'png' | 'png2x' | 'svg' | 'pdf') => {
+  const handleExportTokensJson = () => {
+    if (!store.doc) return;
+    const safeName = store.doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
+    downloadTextFile(`${safeName}-tokens.json`, buildTokensJson(store.doc), 'application/json');
+  };
+
+  const handleExportBatchFramesZip = () => {
+    if (!store.doc) return;
+    const safeName = store.doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
+    downloadBytesFile(`${safeName}-frames-batch.zip`, buildBatchFramesZip(store.doc), 'application/zip');
+  };
+
+  const handleExportHandoffPackage = () => {
+    if (!store.doc) return;
+    const safeName = store.doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
+    downloadBytesFile(
+      `${safeName}-handoff-package.zip`,
+      buildDeveloperHandoffZip(store.doc, 'react-ts'),
+      'application/zip',
+    );
+  };
+
+  const handleExportSelectedAsset = (
+    nodeId: string,
+    format: 'png' | 'png2x' | 'png3x' | 'jpg' | 'svg' | 'pdf',
+  ) => {
     const current = store.doc;
     const target = current?.nodes[nodeId];
     if (!current || !target) return;
@@ -301,13 +342,20 @@ export function App() {
       downloadTextFile(`${safeName}.svg`, exportNodeToSvg(current, nodeId), 'image/svg+xml');
       return;
     }
-    const offscreen = renderNodesToOffscreenCanvas([nodeId], format === 'png2x' ? 2 : 1);
+    const scaleMult = format === 'png3x' ? 3 : format === 'png2x' ? 2 : 1;
+    const offscreen = renderNodesToOffscreenCanvas([nodeId], scaleMult);
     if (!offscreen) return;
     if (format === 'pdf') {
       downloadBytesFile(`${safeName}.pdf`, exportCanvasToPdfBytes(offscreen), 'application/pdf');
+    } else if (format === 'jpg') {
+      const link = document.createElement('a');
+      link.download = `${safeName}.jpg`;
+      link.href = offscreen.toDataURL('image/jpeg', 0.92);
+      link.click();
     } else {
       const link = document.createElement('a');
-      link.download = `${safeName}${format === 'png2x' ? '@2x' : ''}.png`;
+      const suffix = format === 'png3x' ? '@3x' : format === 'png2x' ? '@2x' : '';
+      link.download = `${safeName}${suffix}.png`;
       link.href = offscreen.toDataURL('image/png');
       link.click();
     }
@@ -393,8 +441,10 @@ export function App() {
           'image/svg+xml',
         ),
     },
-    { id: 'export-png', label: 'Export Canvas as PNG', run: handleExportPng },
+    { id: 'export-png', label: 'Export Canvas as PNG', run: () => handleExportPng(1) },
+    { id: 'export-jpg', label: 'Export Canvas as JPG', run: () => handleExportJpg(2) },
     { id: 'export-pdf', label: 'Export Page as PDF', run: handleExportPdf },
+    { id: 'export-handoff', label: 'Export Developer Handoff ZIP', run: handleExportHandoffPackage },
     { id: 'shortcuts', label: 'View Keyboard Shortcuts', shortcut: '?', run: () => setShortcutsOpen(true) },
   ];
 
@@ -456,7 +506,11 @@ export function App() {
         peers={store.peers}
         wsStatus={store.wsStatus}
         onExportPng={handleExportPng}
+        onExportJpg={handleExportJpg}
         onExportPdf={handleExportPdf}
+        onExportTokensJson={handleExportTokensJson}
+        onExportBatchFramesZip={handleExportBatchFramesZip}
+        onExportHandoffPackage={handleExportHandoffPackage}
       />
 
       <div
@@ -667,6 +721,7 @@ export function App() {
             onSetInstanceProp={store.setInstanceProp}
             onSwapInstance={store.swapInstance}
             onExportSelection={handleExportSelectedAsset}
+            onExportHandoffPackage={handleExportHandoffPackage}
             hoveredNodeId={hoveredNodeId}
             focusNodeId={focusNodeId}
             onToggleFocus={(id) => setFocusNodeId(id)}

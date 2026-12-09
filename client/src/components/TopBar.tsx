@@ -59,8 +59,12 @@ interface TopBarProps {
   onUploadImage: (dataUrl: string, width: number, height: number, name: string) => void;
   peers: CollaboratorPresence[];
   wsStatus: 'disconnected' | 'connecting' | 'connected';
-  onExportPng: () => void;
+  onExportPng: (scale?: 1 | 2 | 3) => void;
+  onExportJpg: (scale?: 1 | 2 | 3) => void;
   onExportPdf: () => void;
+  onExportTokensJson: () => void;
+  onExportBatchFramesZip: () => void;
+  onExportHandoffPackage: () => void;
 }
 
 const TOOLS: Array<{ id: ActiveTool; label: string; shortcut: string; Icon: typeof Square }> = [
@@ -285,12 +289,45 @@ export function TopBar(props: TopBarProps) {
             type="button"
             className="menu-item"
             onClick={() => {
-              props.onExportPng();
+              props.onExportPng(1);
               closeExportPopover();
             }}
           >
             <span>Export Canvas Image</span>
-            <span>PNG</span>
+            <span>PNG @1x</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              props.onExportPng(2);
+              closeExportPopover();
+            }}
+          >
+            <span>Export Canvas Hi-DPI</span>
+            <span>PNG @2x</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              props.onExportPng(3);
+              closeExportPopover();
+            }}
+          >
+            <span>Export Canvas Ultra</span>
+            <span>PNG @3x</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              props.onExportJpg(2);
+              closeExportPopover();
+            }}
+          >
+            <span>Export JPEG Image</span>
+            <span>JPG</span>
           </button>
           <button
             type="button"
@@ -302,6 +339,39 @@ export function TopBar(props: TopBarProps) {
           >
             <span>Export Document Page</span>
             <span>PDF</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              props.onExportBatchFramesZip();
+              closeExportPopover();
+            }}
+          >
+            <span>Batch Export All Frames</span>
+            <span>ZIP</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              props.onExportTokensJson();
+              closeExportPopover();
+            }}
+          >
+            <span>Export Design Tokens</span>
+            <span>JSON</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              props.onExportHandoffPackage();
+              closeExportPopover();
+            }}
+          >
+            <span>Developer Handoff Package</span>
+            <span>ZIP</span>
           </button>
         </div>
 

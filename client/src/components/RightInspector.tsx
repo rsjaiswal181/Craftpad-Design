@@ -56,7 +56,8 @@ interface RightInspectorProps {
   onCreateVariant?: (componentId: string, variantName: string) => void;
   onSetInstanceProp?: (nodeId: string, propId: string, value: boolean | string) => void;
   onSwapInstance?: (nodeId: string, targetComponentId: string) => void;
-  onExportSelection?: (nodeId: string, format: 'png' | 'png2x' | 'svg' | 'pdf') => void;
+  onExportSelection?: (nodeId: string, format: 'png' | 'png2x' | 'png3x' | 'jpg' | 'svg' | 'pdf') => void;
+  onExportHandoffPackage?: () => void;
   hoveredNodeId?: string | null;
   focusNodeId?: string | null;
   onToggleFocus?: (nodeId: string | null) => void;
@@ -1839,6 +1840,7 @@ export function RightInspector(props: RightInspectorProps) {
           versionSnapshots={props.versionSnapshots}
           onUpdateNode={onUpdateNode}
           onExportSelection={props.onExportSelection}
+          onExportHandoffPackage={props.onExportHandoffPackage}
           onUpsertCodeMapping={props.onUpsertCodeMapping}
           onDeleteCodeMapping={props.onDeleteCodeMapping}
         />

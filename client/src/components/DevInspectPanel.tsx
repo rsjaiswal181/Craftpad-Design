@@ -22,7 +22,8 @@ interface DevInspectPanelProps {
   onToggleFocus?: (nodeId: string | null) => void;
   versionSnapshots?: VersionSnapshot[];
   onUpdateNode: (nodeId: string, patch: Partial<DesignNode>, recordHistory?: boolean, coalesceKey?: string) => void;
-  onExportSelection?: (nodeId: string, format: 'png' | 'png2x' | 'svg' | 'pdf') => void;
+  onExportSelection?: (nodeId: string, format: 'png' | 'png2x' | 'png3x' | 'jpg' | 'svg' | 'pdf') => void;
+  onExportHandoffPackage?: () => void;
   onUpsertCodeMapping?: (mapping: CodeConnectMapping) => void;
   onDeleteCodeMapping?: (mappingId: string) => void;
 }
@@ -687,6 +688,20 @@ export function DevInspectPanel(props: DevInspectPanelProps) {
             <button
               type="button"
               className="secondary-btn"
+              onClick={() => props.onExportSelection?.(node.id, 'png3x')}
+            >
+              Download PNG @3x
+            </button>
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => props.onExportSelection?.(node.id, 'jpg')}
+            >
+              Download JPG
+            </button>
+            <button
+              type="button"
+              className="secondary-btn"
               onClick={() => props.onExportSelection?.(node.id, 'svg')}
             >
               Download SVG
@@ -699,6 +714,16 @@ export function DevInspectPanel(props: DevInspectPanelProps) {
               Download PDF
             </button>
           </div>
+          {props.onExportHandoffPackage && (
+            <button
+              type="button"
+              className="primary-btn"
+              style={{ marginTop: 8, inlineSize: '100%' }}
+              onClick={props.onExportHandoffPackage}
+            >
+              Download Developer Handoff ZIP
+            </button>
+          )}
         </div>
       )}
 
