@@ -502,3 +502,46 @@ test('P3-PROTO-01 — Prototyping Engine: Flows, Overflow Scroll, Key Trigger, S
   await expect(dialog.getByRole('heading', { name: /Screen One/ })).toBeVisible();
   await dialog.getByRole('button', { name: 'Close Preview' }).click();
 });
+
+test('P4-HANDOFF-01 — Developer Handoff Inspect Mode: Annotations, Spacing, CSS, Single-Node SVG & Asset Downloads', async ({
+  page,
+}) => {
+  await signInBlank(page, 'Developer Handoff QA');
+  const box = (await page.locator('canvas.design-canvas').boundingBox())!;
+  const inspector = page.getByRole('complementary', { name: 'Properties Inspector' });
+
+  // Draw a button rect inside Desktop 1440 & configure fill/border
+  await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
+  await page.mouse.move(box.x + 280, box.y + 220);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 420, box.y + 270, { steps: 3 });
+  await page.mouse.up();
+  await page.locator('#node-name').fill('InspectCTA');
+  await inspector.getByLabel('Radius').fill('12');
+
+  // Switch to Inspect Mode -> mark Ready for Dev + add note -> verify CSS/SVG & asset downloads
+  await page.getByRole('tab', { name: 'Inspect' }).click();
+  await inspector.getByLabel('Developer Status').selectOption('ready');
+  await inspector.getByLabel('Developer Note').fill('Button height fixed 50px');
+  await expect(inspector.getByText(/Parent Offsets \(T\/R\/B\/L\)/)).toBeVisible();
+  await expect(inspector.locator('code').first()).toContainText('border-radius: 12px;');
+  await expect(inspector.locator('code').nth(1)).toContainText('<svg xmlns=');
+
+  const [svgDl] = await Promise.all([
+    page.waitForEvent('download'),
+    inspector.getByRole('button', { name: 'Download SVG' }).click(),
+  ]);
+  expect(await readFile((await svgDl.path())!, 'utf8')).toContain('<svg');
+
+  const [png2xDl] = await Promise.all([
+    page.waitForEvent('download'),
+    inspector.getByRole('button', { name: 'Download PNG @2x' }).click(),
+  ]);
+  const png2xBytes = await readFile((await png2xDl.path())!);
+  expect(png2xBytes.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+  const handoffDoc = await fetchProjectDoc(page);
+  const cta = Object.values(handoffDoc.nodes).find((n) => n.name === 'InspectCTA')!;
+  expect(cta.devStatus).toBe('ready');
+  expect(cta.devNote).toBe('Button height fixed 50px');
+});

@@ -7,7 +7,7 @@ import {
   validateDesignDocument,
   validateDesignOperation,
 } from '@craftpad/shared';
-import { buildPdfFromJpeg, exportNodeToCss, exportPageToSvg } from '../export.js';
+import { buildPdfFromJpeg, exportNodeToCss, exportNodeToSvg, exportPageToSvg } from '../export.js';
 import { booleanCombineNodes } from '../boolean.js';
 import {
   computeAutoLayoutPatches,
@@ -996,5 +996,93 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
       conditionVarId: 'var_step',
       conditionValue: 'paid',
     });
+  });
+
+  it('generates accurate Developer Handoff CSS, single-node SVG & dev annotations', () => {
+    let doc = createEmptyDocument('handoff_p4', 'Handoff P4');
+    const pageId = doc.activePageId;
+    const frameId = doc.pages[0].rootIds[0];
+    doc = applyOperation(doc, {
+      type: 'upsert_variable_collection',
+      collection: {
+        id: 'col_sys',
+        name: 'System',
+        modes: [{ id: 'm_def', name: 'Default' }],
+        activeModeId: 'm_def',
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'upsert_variable',
+      variable: {
+        id: 'var_brand',
+        collectionId: 'col_sys',
+        name: 'brand/primary',
+        type: 'color',
+        valuesByMode: { m_def: '#4f46e5' },
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'update_node',
+      nodeId: frameId,
+      patch: {
+        layoutMode: 'grid',
+        gridColumns: 3,
+        gridColumnGap: 20,
+        itemSpacing: 16,
+        paddingTop: 24,
+        paddingRight: 24,
+        paddingBottom: 24,
+        paddingLeft: 24,
+        devStatus: 'ready',
+        devNote: 'Use 12-col responsive breakpoint',
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'add_node',
+      pageId,
+      node: {
+        id: 'card_btn',
+        type: 'rect',
+        name: 'PrimaryCTA',
+        parentId: frameId,
+        x: 32,
+        y: 48,
+        width: 220,
+        height: 44,
+        rotation: 5,
+        opacity: 0.95,
+        visible: true,
+        locked: false,
+        cornerRadius: 10,
+        fills: [{ type: 'solid', color: '#4f46e5', opacity: 1, visible: true }],
+        strokes: [{ color: '#312e81', width: 2, opacity: 1, visible: true, dash: [4, 2] }],
+        effects: [],
+        variableBindings: { fillColor: 'var_brand' },
+        devStatus: 'ready',
+        devNote: 'Primary button focus ring 2px',
+      },
+    });
+
+    const cssFrame = exportNodeToCss(doc.nodes[frameId], doc);
+    expect(cssFrame).toContain('display: grid;');
+    expect(cssFrame).toContain('grid-template-columns: repeat(3, minmax(0, 1fr));');
+    expect(cssFrame).toContain('padding: 24px 24px 24px 24px;');
+
+    const cssBtn = exportNodeToCss(doc.nodes['card_btn'], doc);
+    expect(cssBtn).toContain('transform: rotate(5deg);');
+    expect(cssBtn).toContain('border: 2px dashed #312e81;');
+    expect(cssBtn).toContain('var(--brand-primary)');
+
+    const singleSvg = exportNodeToSvg(doc, 'card_btn');
+    expect(singleSvg).toContain('viewBox="0 0 220 44"');
+    expect(singleSvg).toContain('rx="10"');
+    expect(singleSvg).not.toContain('Desktop 1440');
+
+    const checked = validateDesignDocument(JSON.parse(JSON.stringify(doc)));
+    expect(checked.ok).toBe(true);
+    if (checked.ok) {
+      expect(checked.document.nodes['card_btn'].devStatus).toBe('ready');
+      expect(checked.document.nodes['card_btn'].devNote).toBe('Primary button focus ring 2px');
+    }
   });
 });

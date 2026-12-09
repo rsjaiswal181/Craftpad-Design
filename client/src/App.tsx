@@ -13,6 +13,7 @@ import {
   downloadBytesFile,
   downloadTextFile,
   exportCanvasToPdfBytes,
+  exportNodeToSvg,
   exportPageToSvg,
 } from './engine/export.js';
 import { getAbsoluteBounds } from './engine/geometry.js';
@@ -159,14 +160,15 @@ export function App() {
     else if (!versionsOpen && dialog.open) dialog.close();
   }, [versionsOpen]);
 
-  const renderPageToOffscreenCanvas = (): HTMLCanvasElement | null => {
+  const renderNodesToOffscreenCanvas = (targetIds?: string[], scaleMult = 1): HTMLCanvasElement | null => {
     if (!store.doc) return null;
     const page = store.doc.pages.find((p) => p.id === store.doc!.activePageId);
+    const ids = targetIds && targetIds.length > 0 ? targetIds : (page?.rootIds ?? []);
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
-    for (const rid of page?.rootIds ?? []) {
+    for (const rid of ids) {
       const box = getAbsoluteBounds(store.doc.nodes, rid, true);
       if (!box) continue;
       minX = Math.min(minX, box.x);
@@ -174,15 +176,15 @@ export function App() {
       maxX = Math.max(maxX, box.x + box.width);
       maxY = Math.max(maxY, box.y + box.height);
     }
-    const pad = 40;
-    const width = Number.isFinite(minX) ? Math.max(400, Math.ceil(maxX - minX + pad * 2)) : 1600;
-    const height = Number.isFinite(minY) ? Math.max(300, Math.ceil(maxY - minY + pad * 2)) : 1000;
+    const pad = targetIds && targetIds.length > 0 ? 0 : 40;
+    const width = Number.isFinite(minX) ? Math.max(16, Math.ceil(maxX - minX + pad * 2)) : 1600;
+    const height = Number.isFinite(minY) ? Math.max(16, Math.ceil(maxY - minY + pad * 2)) : 1000;
     const panX = Number.isFinite(minX) ? -minX + pad : 40;
     const panY = Number.isFinite(minY) ? -minY + pad : 40;
 
     const offscreen = document.createElement('canvas');
-    offscreen.width = Math.min(4096, width);
-    offscreen.height = Math.min(4096, height);
+    offscreen.width = Math.min(4096, Math.round(width * scaleMult));
+    offscreen.height = Math.min(4096, Math.round(height * scaleMult));
     const scale = Math.min(offscreen.width / width, offscreen.height / height);
     const ctx = offscreen.getContext('2d');
     if (!ctx) return null;
@@ -210,7 +212,7 @@ export function App() {
 
   const handleExportPng = () => {
     if (!store.doc) return;
-    const offscreen = renderPageToOffscreenCanvas();
+    const offscreen = renderNodesToOffscreenCanvas();
     if (!offscreen) return;
     const link = document.createElement('a');
     const safeName = store.doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
@@ -221,11 +223,32 @@ export function App() {
 
   const handleExportPdf = () => {
     if (!store.doc) return;
-    const offscreen = renderPageToOffscreenCanvas();
+    const offscreen = renderNodesToOffscreenCanvas();
     if (!offscreen) return;
     const pdfBytes = exportCanvasToPdfBytes(offscreen);
     const safeName = store.doc.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'design';
     downloadBytesFile(`${safeName}.pdf`, pdfBytes, 'application/pdf');
+  };
+
+  const handleExportSelectedAsset = (nodeId: string, format: 'png' | 'png2x' | 'svg' | 'pdf') => {
+    const current = store.doc;
+    const target = current?.nodes[nodeId];
+    if (!current || !target) return;
+    const safeName = target.name.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase() || 'asset';
+    if (format === 'svg') {
+      downloadTextFile(`${safeName}.svg`, exportNodeToSvg(current, nodeId), 'image/svg+xml');
+      return;
+    }
+    const offscreen = renderNodesToOffscreenCanvas([nodeId], format === 'png2x' ? 2 : 1);
+    if (!offscreen) return;
+    if (format === 'pdf') {
+      downloadBytesFile(`${safeName}.pdf`, exportCanvasToPdfBytes(offscreen), 'application/pdf');
+    } else {
+      const link = document.createElement('a');
+      link.download = `${safeName}${format === 'png2x' ? '@2x' : ''}.png`;
+      link.href = offscreen.toDataURL('image/png');
+      link.click();
+    }
   };
 
   if (!authChecked) {
@@ -503,6 +526,7 @@ export function App() {
           onCreateVariant={store.createComponentVariant}
           onSetInstanceProp={store.setInstanceProp}
           onSwapInstance={store.swapInstance}
+          onExportSelection={handleExportSelectedAsset}
         />
       </div>
 

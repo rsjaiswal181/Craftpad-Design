@@ -610,6 +610,17 @@ export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
   if (typeof src.prototypeFlowName === 'string') {
     patch.prototypeFlowName = src.prototypeFlowName.trim().slice(0, 80);
   }
+  if (
+    src.devStatus === 'none' ||
+    src.devStatus === 'ready' ||
+    src.devStatus === 'in-progress' ||
+    src.devStatus === 'changes-requested'
+  ) {
+    patch.devStatus = src.devStatus;
+  }
+  if (typeof src.devNote === 'string') {
+    patch.devNote = src.devNote.slice(0, 500);
+  }
   return patch;
 }
 
@@ -691,6 +702,8 @@ function validateNode(raw: unknown): DesignNode | null {
     ...(patch.prototypeFlowName !== undefined && patch.prototypeFlowName !== ''
       ? { prototypeFlowName: patch.prototypeFlowName }
       : {}),
+    ...(patch.devStatus ? { devStatus: patch.devStatus } : {}),
+    ...(patch.devNote !== undefined && patch.devNote !== '' ? { devNote: patch.devNote } : {}),
     ...(patch.interactions ? { interactions: patch.interactions } : {}),
   };
 }

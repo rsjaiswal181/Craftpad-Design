@@ -223,6 +223,9 @@ export interface DesignNode {
   interactions?: PrototypeInteraction[];
   overflowScroll?: 'none' | 'vertical' | 'horizontal' | 'both';
   prototypeFlowName?: string;
+  // Developer handoff metadata
+  devStatus?: 'none' | 'ready' | 'in-progress' | 'changes-requested';
+  devNote?: string;
 }
 
 export interface DesignGuide {

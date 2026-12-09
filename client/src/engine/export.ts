@@ -47,33 +47,7 @@ function escapeXml(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
-export function exportPageToSvg(doc: DesignDocument, pageId: string): string {
-  const page = doc.pages.find((p) => p.id === pageId);
-  if (!page || page.rootIds.length === 0) {
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"></svg>';
-  }
-
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-
-  for (const id of page.rootIds) {
-    const box = getAbsoluteBounds(doc.nodes, id, true);
-    if (!box) continue;
-    minX = Math.min(minX, box.x);
-    minY = Math.min(minY, box.y);
-    maxX = Math.max(maxX, box.x + box.width);
-    maxY = Math.max(maxY, box.y + box.height);
-  }
-
-  if (!Number.isFinite(minX)) {
-    minX = 0;
-    minY = 0;
-    maxX = 800;
-    maxY = 600;
-  }
-
+function createSvgNodeRenderer(doc: DesignDocument) {
   const defs: string[] = [];
   let gradCounter = 0;
 
@@ -100,8 +74,11 @@ export function exportPageToSvg(doc: DesignDocument, pageId: string): string {
     const activeStroke = node.strokes.find((s) => s.visible);
     const strokeWidth = Number(activeStroke?.width);
     const safeStrokeWidth = Number.isFinite(strokeWidth) ? Math.max(0, strokeWidth) : 1;
+    const dashAttr = activeStroke?.dash?.length
+      ? ` stroke-dasharray="${activeStroke.dash.join(' ')}"`
+      : '';
     const strokeAttr = activeStroke
-      ? `stroke="${escapeXml(activeStroke.color)}" stroke-width="${safeStrokeWidth}"`
+      ? `stroke="${escapeXml(activeStroke.color)}" stroke-width="${safeStrokeWidth}"${dashAttr}`
       : '';
 
     const parts: string[] = [];
@@ -177,6 +154,37 @@ export function exportPageToSvg(doc: DesignDocument, pageId: string): string {
     return parts.join('\n');
   };
 
+  return { defs, renderNodeSvg };
+}
+
+export function exportPageToSvg(doc: DesignDocument, pageId: string): string {
+  const page = doc.pages.find((p) => p.id === pageId);
+  if (!page || page.rootIds.length === 0) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"></svg>';
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const id of page.rootIds) {
+    const box = getAbsoluteBounds(doc.nodes, id, true);
+    if (!box) continue;
+    minX = Math.min(minX, box.x);
+    minY = Math.min(minY, box.y);
+    maxX = Math.max(maxX, box.x + box.width);
+    maxY = Math.max(maxY, box.y + box.height);
+  }
+
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    minY = 0;
+    maxX = 800;
+    maxY = 600;
+  }
+
+  const { defs, renderNodeSvg } = createSvgNodeRenderer(doc);
   const body = page.rootIds.map((id) => renderNodeSvg(id, 0, 0)).join('\n');
   const width = Math.max(1, Math.round(maxX - minX));
   const height = Math.max(1, Math.round(maxY - minY));
@@ -187,13 +195,31 @@ export function exportPageToSvg(doc: DesignDocument, pageId: string): string {
 </svg>`;
 }
 
-export function exportNodeToCss(node: DesignNode): string {
+export function exportNodeToSvg(doc: DesignDocument, nodeId: string): string {
+  const node = doc.nodes[nodeId];
+  if (!node) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>';
+  }
+  const { defs, renderNodeSvg } = createSvgNodeRenderer(doc);
+  const body = renderNodeSvg(nodeId, -node.x, -node.y);
+  const width = Math.max(1, Math.round(node.width));
+  const height = Math.max(1, Math.round(node.height));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+  <defs>${defs.join('\n')}</defs>
+  ${body}
+</svg>`;
+}
+
+export function exportNodeToCss(node: DesignNode, doc?: DesignDocument): string {
   const lines: string[] = [
-    `/* ${node.name} (${node.type}) */`,
+    `/* ${node.name} (${node.type})${node.devStatus && node.devStatus !== 'none' ? ` · ${node.devStatus}` : ''} */`,
     `width: ${Math.round(node.width)}px;`,
     `height: ${Math.round(node.height)}px;`,
   ];
 
+  if (node.rotation) {
+    lines.push(`transform: rotate(${Math.round(node.rotation * 10) / 10}deg);`);
+  }
   if (node.opacity < 1) {
     lines.push(`opacity: ${node.opacity};`);
   }
@@ -203,18 +229,31 @@ export function exportNodeToCss(node: DesignNode): string {
 
   const fill = node.fills.find((f) => f.visible);
   if (fill) {
+    const styleName = node.fillStyleId ? doc?.styles?.[node.fillStyleId]?.name : undefined;
+    const varName = node.variableBindings?.fillColor
+      ? doc?.variables?.[node.variableBindings.fillColor]?.name
+      : undefined;
+    const tokenComment = varName
+      ? ` /* var(--${varName.replace(/[^a-zA-Z0-9_-]/g, '-')}) */`
+      : styleName
+        ? ` /* style: ${styleName} */`
+        : '';
     if (fill.type === 'solid') {
-      lines.push(node.type === 'text' ? `color: ${fill.color};` : `background: ${fill.color};`);
+      lines.push(
+        (node.type === 'text' ? `color: ${fill.color};` : `background: ${fill.color};`) + tokenComment,
+      );
     } else {
       lines.push(
-        `background: linear-gradient(${fill.angle}deg, ${fill.startColor}, ${fill.endColor});`,
+        `background: linear-gradient(${fill.angle}deg, ${fill.startColor}, ${fill.endColor});${tokenComment}`,
       );
     }
   }
 
   const stroke = node.strokes.find((s) => s.visible);
   if (stroke) {
-    lines.push(`border: ${stroke.width}px solid ${stroke.color};`);
+    lines.push(
+      `border: ${stroke.width}px ${stroke.dash?.length ? 'dashed' : 'solid'} ${stroke.color};`,
+    );
   }
 
   const shadow = node.effects.find((e) => e.visible);
@@ -228,15 +267,49 @@ export function exportNodeToCss(node: DesignNode): string {
     lines.push(`font-family: ${node.fontFamily ?? 'Inter, sans-serif'};`);
     lines.push(`font-size: ${node.fontSize ?? 16}px;`);
     lines.push(`font-weight: ${node.fontWeight ?? 400};`);
-    if (node.lineHeight) {
-      lines.push(`line-height: ${node.lineHeight};`);
+    if (node.lineHeight) lines.push(`line-height: ${node.lineHeight};`);
+    if (node.letterSpacing) lines.push(`letter-spacing: ${node.letterSpacing}px;`);
+    if (node.textAlign) lines.push(`text-align: ${node.textAlign};`);
+    if (node.textDecoration && node.textDecoration !== 'none') {
+      lines.push(`text-decoration: ${node.textDecoration};`);
     }
   }
 
   if (node.layoutMode && node.layoutMode !== 'none') {
-    lines.push(`display: flex;`);
-    lines.push(`flex-direction: ${node.layoutMode === 'horizontal' ? 'row' : 'column'};`);
-    lines.push(`gap: ${node.itemSpacing ?? 12}px;`);
+    const pt = node.paddingTop ?? 16;
+    const pr = node.paddingRight ?? 16;
+    const pb = node.paddingBottom ?? 16;
+    const pl = node.paddingLeft ?? 16;
+    lines.push(`padding: ${pt}px ${pr}px ${pb}px ${pl}px;`);
+    if (node.layoutMode === 'grid') {
+      lines.push(`display: grid;`);
+      lines.push(`grid-template-columns: repeat(${node.gridColumns ?? 2}, minmax(0, 1fr));`);
+      lines.push(`column-gap: ${node.gridColumnGap ?? node.itemSpacing ?? 12}px;`);
+      lines.push(`row-gap: ${node.itemSpacing ?? 12}px;`);
+    } else {
+      lines.push(`display: flex;`);
+      lines.push(`flex-direction: ${node.layoutMode === 'horizontal' ? 'row' : 'column'};`);
+      if (node.layoutWrap === 'wrap') lines.push(`flex-wrap: wrap;`);
+      if (node.primaryAxisAlign) {
+        const jc =
+          node.primaryAxisAlign === 'end'
+            ? 'flex-end'
+            : node.primaryAxisAlign === 'start'
+              ? 'flex-start'
+              : node.primaryAxisAlign;
+        lines.push(`justify-content: ${jc};`);
+      }
+      if (node.counterAxisAlign) {
+        const ai =
+          node.counterAxisAlign === 'end'
+            ? 'flex-end'
+            : node.counterAxisAlign === 'start'
+              ? 'flex-start'
+              : node.counterAxisAlign;
+        lines.push(`align-items: ${ai};`);
+      }
+      lines.push(`gap: ${node.itemSpacing ?? 12}px;`);
+    }
   }
 
   return lines.join('\n');
