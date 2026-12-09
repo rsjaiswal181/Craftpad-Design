@@ -363,3 +363,53 @@ test('REG-04 & REG-05 — 1,050+ Nodes Perf/Memory, Repeated Exports, Rapid Edit
     await ctxB.close();
   }
 });
+
+test('P1-DS-01 — Design System: Styles, Theme Light/Dark Variable Modes, Component Variants, Props & Instance Swap', async ({
+  page,
+}) => {
+  await signInBlank(page, 'Design System QA');
+
+  // Select Desktop 1440 frame & add a Token Card rect inside
+  await page.locator('.layer-row', { hasText: 'Desktop 1440' }).click();
+  await page.getByRole('tab', { name: /Tokens/i }).click();
+  await page.getByRole('button', { name: /\+ Initialize Theme Tokens/i }).click();
+  await expect(page.getByRole('button', { name: 'Dark', exact: true })).toBeVisible();
+
+  // Create a Color Style and apply to Desktop 1440
+  await page.getByLabel('New color style name').fill('SurfaceAccent');
+  await page
+    .getByRole('complementary', { name: 'Layers and Assets' })
+    .getByRole('button', { name: '+ Style', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'SurfaceAccent color', exact: true }).click();
+
+  // Verify fillStyleId persisted & switch variable binding to surface/primary Dark mode
+  await page.getByLabel('Color Variable').selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Dark', exact: true }).click();
+
+  const dsDoc = await fetchProjectDoc(page);
+  const desktopNode = Object.values(dsDoc.nodes).find((n) => n.name === 'Desktop 1440')!;
+  expect(desktopNode.variableBindings?.fillColor).toBeTruthy();
+  expect(desktopNode.fills[0]).toMatchObject({ color: '#18181f' });
+
+  // Create component, add variant + text prop, instantiate, set prop & swap variant
+  await page
+    .getByRole('complementary', { name: 'Properties Inspector' })
+    .getByRole('button', { name: 'Create Component', exact: true })
+    .click();
+  await page.getByRole('button', { name: /\+ Text Prop/i }).click();
+  await page.getByRole('button', { name: /\+ Variant/i }).click();
+
+  await page.getByRole('tab', { name: /Assets/i }).click();
+  const insertBtns = page.getByRole('button', { name: /Insert .* instance/i });
+  expect(await insertBtns.count()).toBeGreaterThanOrEqual(2);
+  await insertBtns.first().click();
+
+  // Verify instance swap dropdown works and persists
+  const swapSelect = page.getByLabel('Swap Component');
+  await expect(swapSelect).toBeVisible();
+  await swapSelect.selectOption({ index: 1 });
+  const afterSwap = await fetchProjectDoc(page);
+  const instances = Object.values(afterSwap.nodes).filter((n) => n.type === 'instance');
+  expect(instances.length).toBe(1);
+});

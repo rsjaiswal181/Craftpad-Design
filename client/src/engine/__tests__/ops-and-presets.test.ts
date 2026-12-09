@@ -488,4 +488,300 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
     expect(snapped.dx).toBe(4);
     expect(snapped.guides.some((g) => g.orientation === 'vertical' && g.position === 300)).toBe(true);
   });
+
+  it('supports Design System styles, theme variable modes, component props, variants & instance swapping while preserving v1.0.x compatibility', () => {
+    // 1. Backward compatibility with a v1.0.4 document lacking styles/variableCollections/variables
+    const legacy = createEmptyDocument('legacy_v104', 'Legacy Doc');
+    const validatedLegacy = validateDesignDocument(JSON.parse(JSON.stringify(legacy)));
+    expect(validatedLegacy.ok).toBe(true);
+    if (!validatedLegacy.ok) throw new Error(validatedLegacy.error);
+
+    let doc = validatedLegacy.document;
+    const pageId = doc.activePageId;
+    const frameId = doc.pages[0].rootIds[0];
+
+    // Add rectangle & text node
+    doc = applyOperation(doc, {
+      type: 'add_node',
+      pageId,
+      node: {
+        id: 'rect_token',
+        type: 'rect',
+        name: 'Surface Box',
+        parentId: frameId,
+        x: 20,
+        y: 20,
+        width: 140,
+        height: 48,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        cornerRadius: 8,
+        fills: [{ type: 'solid', color: '#ffffff', opacity: 1, visible: true }],
+        strokes: [],
+        effects: [],
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'add_node',
+      pageId,
+      node: {
+        id: 'txt_token',
+        type: 'text',
+        name: 'Label',
+        parentId: frameId,
+        x: 32,
+        y: 34,
+        width: 100,
+        height: 20,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [{ type: 'solid', color: '#0f172a', opacity: 1, visible: true }],
+        strokes: [],
+        effects: [],
+        characters: 'Save',
+        fontSize: 14,
+        fontWeight: 500,
+      },
+    });
+
+    // 2. Color & Text styles propagate globally on update
+    doc = applyOperation(doc, {
+      type: 'upsert_style',
+      style: {
+        id: 'sty_brand',
+        name: 'Brand/Primary',
+        kind: 'color',
+        paint: { type: 'solid', color: '#6366f1', opacity: 1, visible: true },
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'apply_style',
+      nodeId: 'rect_token',
+      kind: 'color',
+      styleId: 'sty_brand',
+    });
+    expect(doc.nodes['rect_token'].fills[0]).toMatchObject({ color: '#6366f1' });
+
+    doc = applyOperation(doc, {
+      type: 'upsert_style',
+      style: {
+        id: 'sty_brand',
+        name: 'Brand/Primary',
+        kind: 'color',
+        paint: { type: 'solid', color: '#ec4899', opacity: 1, visible: true },
+      },
+    });
+    expect(doc.nodes['rect_token'].fills[0]).toMatchObject({ color: '#ec4899' });
+
+    // 3. Variables with Light / Dark mode collection switch
+    doc = applyOperation(doc, {
+      type: 'upsert_variable_collection',
+      collection: {
+        id: 'col_theme',
+        name: 'Theme',
+        modes: [
+          { id: 'mode_light', name: 'Light' },
+          { id: 'mode_dark', name: 'Dark' },
+        ],
+        activeModeId: 'mode_light',
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'upsert_variable',
+      variable: {
+        id: 'var_text',
+        collectionId: 'col_theme',
+        name: 'text/primary',
+        type: 'color',
+        valuesByMode: { mode_light: '#0f172a', mode_dark: '#f8fafc' },
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'bind_variable',
+      nodeId: 'txt_token',
+      field: 'fillColor',
+      variableId: 'var_text',
+    });
+    expect(doc.nodes['txt_token'].fills[0]).toMatchObject({ color: '#0f172a' });
+
+    doc = applyOperation(doc, {
+      type: 'set_collection_mode',
+      collectionId: 'col_theme',
+      modeId: 'mode_dark',
+    });
+    expect(doc.nodes['txt_token'].fills[0]).toMatchObject({ color: '#f8fafc' });
+
+    // 4. Component with exposed Text + Boolean props, instance propagation & variant swap
+    doc = applyOperation(doc, {
+      type: 'create_component',
+      pageId,
+      nodeId: frameId,
+      component: {
+        id: 'cmp_primary',
+        name: 'Button / Primary',
+        masterNodeId: frameId,
+        pageId,
+        variantGroup: 'Button',
+        variantProperties: { Variant: 'Primary' },
+        props: [
+          { id: 'p_label', name: 'Label', type: 'text', defaultValue: 'Save', targetNodeId: 'txt_token' },
+          { id: 'p_show', name: 'Show BG', type: 'boolean', defaultValue: true, targetNodeId: 'rect_token' },
+        ],
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'update_component_def',
+      componentId: 'cmp_primary',
+      patch: {
+        variantGroup: 'Button',
+        variantProperties: { Variant: 'Primary' },
+        props: [
+          { id: 'p_label', name: 'Label', type: 'text', defaultValue: 'Save', targetNodeId: 'txt_token' },
+          { id: 'p_show', name: 'Show BG', type: 'boolean', defaultValue: true, targetNodeId: 'rect_token' },
+        ],
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'add_subtree',
+      pageId,
+      rootId: 'inst_btn',
+      parentId: null,
+      nodes: [
+        {
+          id: 'inst_btn',
+          type: 'instance',
+          name: 'Button / Primary',
+          parentId: null,
+          sourceNodeId: frameId,
+          componentId: 'cmp_primary',
+          x: 600,
+          y: 80,
+          width: 200,
+          height: 60,
+          rotation: 0,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fills: [{ type: 'solid', color: '#6366f1', opacity: 1, visible: true }],
+          strokes: [],
+          effects: [],
+          children: ['inst_rect', 'inst_txt'],
+        },
+        {
+          id: 'inst_rect',
+          type: 'rect',
+          name: 'BG',
+          parentId: 'inst_btn',
+          sourceNodeId: 'rect_token',
+          x: 0,
+          y: 0,
+          width: 140,
+          height: 48,
+          rotation: 0,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fills: [{ type: 'solid', color: '#ec4899', opacity: 1, visible: true }],
+          strokes: [],
+          effects: [],
+        },
+        {
+          id: 'inst_txt',
+          type: 'text',
+          name: 'Label',
+          parentId: 'inst_btn',
+          sourceNodeId: 'txt_token',
+          x: 10,
+          y: 10,
+          width: 100,
+          height: 20,
+          rotation: 0,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fills: [{ type: 'solid', color: '#ffffff', opacity: 1, visible: true }],
+          strokes: [],
+          effects: [],
+          characters: 'Save',
+        },
+      ],
+    });
+
+    doc = applyOperation(doc, {
+      type: 'set_instance_prop',
+      nodeId: 'inst_btn',
+      propId: 'p_label',
+      value: 'Publish',
+    });
+    doc = applyOperation(doc, {
+      type: 'set_instance_prop',
+      nodeId: 'inst_btn',
+      propId: 'p_show',
+      value: false,
+    });
+    expect(doc.nodes['inst_txt'].characters).toBe('Publish');
+    expect(doc.nodes['inst_rect'].visible).toBe(false);
+
+    // Swap instance to secondary variant
+    doc = applyOperation(doc, {
+      type: 'add_node',
+      pageId,
+      node: {
+        id: 'cmp_sec_master',
+        type: 'frame',
+        name: 'Button / Secondary',
+        parentId: null,
+        x: 900,
+        y: 80,
+        width: 180,
+        height: 48,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [{ type: 'solid', color: '#0ea5e9', opacity: 1, visible: true }],
+        strokes: [],
+        effects: [],
+        children: [],
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'create_component',
+      pageId,
+      nodeId: 'cmp_sec_master',
+      component: {
+        id: 'cmp_secondary',
+        name: 'Button / Secondary',
+        masterNodeId: 'cmp_sec_master',
+        pageId,
+        variantGroup: 'Button',
+        variantProperties: { Variant: 'Secondary' },
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'swap_instance',
+      nodeId: 'inst_btn',
+      targetComponentId: 'cmp_secondary',
+      childSeed: 'sw1',
+    });
+    expect(doc.nodes['inst_btn'].componentId).toBe('cmp_secondary');
+    expect(doc.nodes['inst_btn'].fills[0]).toMatchObject({ color: '#0ea5e9' });
+    expect(doc.nodes['inst_btn'].x).toBe(600);
+    expect(doc.nodes['inst_btn'].y).toBe(80);
+    expect(doc.nodes['inst_rect']).toBeUndefined();
+
+    // Ensure full document passes schema validation & operation round-trip
+    const revalidated = validateDesignDocument(JSON.parse(JSON.stringify(doc)));
+    expect(revalidated.ok).toBe(true);
+    const opCheck = validateDesignOperation({
+      type: 'swap_instance',
+      nodeId: 'inst_btn',
+      targetComponentId: 'cmp_secondary',
+    });
+    expect(opCheck.ok).toBe(true);
+  });
 });

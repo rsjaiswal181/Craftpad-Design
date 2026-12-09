@@ -5,9 +5,14 @@ import {
   type CollaboratorPresence,
   type CollabClientMessage,
   type CollabServerMessage,
+  type ComponentDef,
   type DesignDocument,
   type DesignNode,
   type DesignOperation,
+  type DesignStyle,
+  type DesignVariable,
+  type StyleKind,
+  type VariableBindings,
 } from '@craftpad/shared';
 import { apiFetch } from '../api.js';
 import { booleanCombineNodes, type BooleanOpKind } from '../engine/boolean.js';
@@ -573,6 +578,13 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
                 componentId: comp.id,
                 x: Math.round((-pan.x + 280) / zoom),
                 y: Math.round((-pan.y + 180) / zoom),
+                ...(comp.props && comp.props.length > 0
+                  ? {
+                      componentPropValues: Object.fromEntries(
+                        comp.props.map((p) => [p.id, p.defaultValue]),
+                      ),
+                    }
+                  : {}),
               }
             : {}),
           ...(childIds ? { children: childIds } : {}),
@@ -602,6 +614,218 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
       sendOp({ type: 'detach_instance', nodeId: node.id });
     }
   }, [selectedIds, sendOp]);
+
+  const upsertStyle = useCallback(
+    (style: DesignStyle) => {
+      sendOp({ type: 'upsert_style', style });
+    },
+    [sendOp],
+  );
+
+  const deleteStyle = useCallback(
+    (styleId: string) => {
+      sendOp({ type: 'delete_style', styleId });
+    },
+    [sendOp],
+  );
+
+  const applyStyleToNode = useCallback(
+    (nodeId: string, kind: StyleKind, styleId: string | null) => {
+      sendOp({ type: 'apply_style', nodeId, kind, styleId });
+    },
+    [sendOp],
+  );
+
+  const createStyleFromNode = useCallback(
+    (nodeId: string, kind: StyleKind, name: string) => {
+      const current = docRef.current;
+      const node = current?.nodes[nodeId];
+      if (!current || !node) return;
+      const styleId = createId('sty');
+      const trimmedName = name.trim() || `${node.name} ${kind}`;
+      let style: DesignStyle | null = null;
+      if (kind === 'color') {
+        const paint = node.fills[0] ?? { type: 'solid', color: '#6366f1', opacity: 1, visible: true };
+        style = { id: styleId, name: trimmedName, kind: 'color', paint: structuredClone(paint) };
+      } else if (kind === 'text') {
+        style = {
+          id: styleId,
+          name: trimmedName,
+          kind: 'text',
+          text: {
+            fontFamily: node.fontFamily ?? 'Inter, system-ui, sans-serif',
+            fontSize: node.fontSize ?? 16,
+            fontWeight: node.fontWeight ?? 500,
+            lineHeight: node.lineHeight ?? 1.4,
+            letterSpacing: node.letterSpacing ?? 0,
+          },
+        };
+      } else if (kind === 'effect') {
+        const effects =
+          node.effects.length > 0
+            ? structuredClone(node.effects)
+            : [{ type: 'drop-shadow' as const, color: 'rgba(15, 23, 42, 0.25)', offsetX: 0, offsetY: 8, blur: 24, visible: true }];
+        style = { id: styleId, name: trimmedName, kind: 'effect', effects };
+      } else if (kind === 'grid') {
+        const grids =
+          node.layoutGrids && node.layoutGrids.length > 0
+            ? structuredClone(node.layoutGrids)
+            : [{ pattern: 'columns' as const, count: 12, gutter: 16, margin: 24, color: 'rgba(99, 102, 241, 0.16)', visible: true }];
+        style = { id: styleId, name: trimmedName, kind: 'grid', grids };
+      }
+      if (!style) return;
+      sendOp({ type: 'upsert_style', style });
+      sendOp({ type: 'apply_style', nodeId, kind, styleId }, false);
+    },
+    [sendOp],
+  );
+
+  const ensureDefaultThemeCollection = useCallback((): string => {
+    const current = docRef.current;
+    const existing = current?.variableCollections ? Object.values(current.variableCollections)[0] : undefined;
+    if (existing) return existing.id;
+    const collectionId = 'col_theme';
+    sendOp({
+      type: 'upsert_variable_collection',
+      collection: {
+        id: collectionId,
+        name: 'Theme',
+        modes: [
+          { id: 'mode_light', name: 'Light' },
+          { id: 'mode_dark', name: 'Dark' },
+        ],
+        activeModeId: 'mode_light',
+      },
+    });
+    return collectionId;
+  }, [sendOp]);
+
+  const setCollectionMode = useCallback(
+    (collectionId: string, modeId: string) => {
+      sendOp({ type: 'set_collection_mode', collectionId, modeId });
+    },
+    [sendOp],
+  );
+
+  const upsertVariable = useCallback(
+    (variable: DesignVariable) => {
+      sendOp({ type: 'upsert_variable', variable });
+    },
+    [sendOp],
+  );
+
+  const deleteVariable = useCallback(
+    (variableId: string) => {
+      sendOp({ type: 'delete_variable', variableId });
+    },
+    [sendOp],
+  );
+
+  const bindNodeVariable = useCallback(
+    (nodeId: string, field: keyof VariableBindings, variableId: string | null) => {
+      sendOp({ type: 'bind_variable', nodeId, field, variableId });
+    },
+    [sendOp],
+  );
+
+  const updateComponentDef = useCallback(
+    (
+      componentId: string,
+      patch: Partial<Pick<ComponentDef, 'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props'>>,
+    ) => {
+      sendOp({ type: 'update_component_def', componentId, patch });
+    },
+    [sendOp],
+  );
+
+  const createComponentVariant = useCallback(
+    (componentId: string, variantName: string) => {
+      const current = docRef.current;
+      const baseComp = current?.components[componentId];
+      const baseMaster = baseComp ? current?.nodes[baseComp.masterNodeId] : undefined;
+      if (!current || !baseComp || !baseMaster) return;
+
+      const groupName = baseComp.variantGroup || baseComp.name;
+      if (!baseComp.variantGroup) {
+        sendOp({
+          type: 'update_component_def',
+          componentId: baseComp.id,
+          patch: {
+            variantGroup: groupName,
+            variantProperties: baseComp.variantProperties ?? { Variant: 'Default' },
+          },
+        });
+      }
+
+      const clonedNodes: DesignNode[] = [];
+      const cloneTree = (srcId: string, parentId: string | null, isRoot: boolean): string => {
+        const orig = current.nodes[srcId];
+        const nextId = createId(orig.type);
+        const childIds = orig.children
+          ? orig.children.map((cid) => cloneTree(cid, nextId, false))
+          : undefined;
+        clonedNodes.push({
+          ...structuredClone(orig),
+          id: nextId,
+          parentId,
+          ...(isRoot
+            ? {
+                name: `${groupName} / ${variantName}`,
+                x: orig.x + orig.width + 32,
+                y: orig.y,
+                fills: orig.fills.map((f, idx) =>
+                  idx === 0 && f.type === 'solid'
+                    ? { ...f, color: f.color === '#6366f1' ? '#0f172a' : '#6366f1' }
+                    : f,
+                ),
+              }
+            : {}),
+          ...(childIds ? { children: childIds } : {}),
+        });
+        return nextId;
+      };
+
+      const newMasterId = cloneTree(baseMaster.id, baseMaster.parentId, true);
+      const newCompId = createId('cmp');
+      sendOp({
+        type: 'add_subtree',
+        pageId: baseComp.pageId,
+        rootId: newMasterId,
+        parentId: baseMaster.parentId,
+        nodes: clonedNodes,
+      });
+      sendOp({
+        type: 'create_component',
+        pageId: baseComp.pageId,
+        nodeId: newMasterId,
+        component: {
+          id: newCompId,
+          name: `${groupName} / ${variantName}`,
+          masterNodeId: newMasterId,
+          pageId: baseComp.pageId,
+          variantGroup: groupName,
+          variantProperties: { Variant: variantName },
+          ...(baseComp.props ? { props: structuredClone(baseComp.props) } : {}),
+        },
+      }, false);
+      updateSelection([newMasterId]);
+    },
+    [sendOp, updateSelection],
+  );
+
+  const setInstanceProp = useCallback(
+    (nodeId: string, propId: string, value: boolean | string) => {
+      sendOp({ type: 'set_instance_prop', nodeId, propId, value });
+    },
+    [sendOp],
+  );
+
+  const swapInstance = useCallback(
+    (nodeId: string, targetComponentId: string) => {
+      sendOp({ type: 'swap_instance', nodeId, targetComponentId, childSeed: createId('s') });
+    },
+    [sendOp],
+  );
 
   const groupSelected = useCallback(() => {
     const current = docRef.current;
@@ -1017,6 +1241,19 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     createComponentFromSelection,
     instantiateComponent,
     detachSelectedInstance,
+    upsertStyle,
+    deleteStyle,
+    applyStyleToNode,
+    createStyleFromNode,
+    ensureDefaultThemeCollection,
+    setCollectionMode,
+    upsertVariable,
+    deleteVariable,
+    bindNodeVariable,
+    updateComponentDef,
+    createComponentVariant,
+    setInstanceProp,
+    swapInstance,
     groupSelected,
     ungroupSelected,
     reorderLayer,

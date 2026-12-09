@@ -403,6 +403,47 @@ function renderNode(
     ctx.restore();
   }
 
+  // Layout grid overlays (columns / rows / uniform grid) on frames/components
+  if (node.layoutGrids && node.layoutGrids.length > 0) {
+    ctx.save();
+    traceShapePath(ctx, node, absX, absY);
+    ctx.clip();
+    for (const grid of node.layoutGrids) {
+      if (!grid.visible) continue;
+      ctx.fillStyle = grid.color || 'rgba(99, 102, 241, 0.14)';
+      if (grid.pattern === 'columns') {
+        const count = Math.max(1, Math.min(24, grid.count));
+        const usableW = Math.max(1, node.width - grid.margin * 2 - grid.gutter * (count - 1));
+        const colW = usableW / count;
+        for (let i = 0; i < count; i++) {
+          ctx.fillRect(absX + grid.margin + i * (colW + grid.gutter), absY, colW, node.height);
+        }
+      } else if (grid.pattern === 'rows') {
+        const count = Math.max(1, Math.min(24, grid.count));
+        const usableH = Math.max(1, node.height - grid.margin * 2 - grid.gutter * (count - 1));
+        const rowH = usableH / count;
+        for (let i = 0; i < count; i++) {
+          ctx.fillRect(absX, absY + grid.margin + i * (rowH + grid.gutter), node.width, rowH);
+        }
+      } else {
+        const step = Math.max(4, grid.gutter || 16);
+        ctx.strokeStyle = grid.color || 'rgba(99, 102, 241, 0.2)';
+        ctx.lineWidth = 1 / zoom;
+        ctx.beginPath();
+        for (let gx = absX + step; gx < absX + node.width; gx += step) {
+          ctx.moveTo(gx, absY);
+          ctx.lineTo(gx, absY + node.height);
+        }
+        for (let gy = absY + step; gy < absY + node.height; gy += step) {
+          ctx.moveTo(absX, gy);
+          ctx.lineTo(absX + node.width, gy);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 

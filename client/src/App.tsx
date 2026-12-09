@@ -430,9 +430,17 @@ export function App() {
           onUpdateNode={store.updateNode}
           onInstantiateComponent={store.instantiateComponent}
           onCreateComponent={store.createComponentFromSelection}
+          onCreateVariant={store.createComponentVariant}
           onReorderLayer={store.reorderLayer}
           onGroup={store.groupSelected}
           onUngroup={store.ungroupSelected}
+          onUpsertStyle={store.upsertStyle}
+          onDeleteStyle={store.deleteStyle}
+          onApplyStyle={store.applyStyleToNode}
+          onEnsureThemeCollection={store.ensureDefaultThemeCollection}
+          onSetCollectionMode={store.setCollectionMode}
+          onUpsertVariable={store.upsertVariable}
+          onDeleteVariable={store.deleteVariable}
         />
 
         <DesignCanvas
@@ -488,6 +496,13 @@ export function App() {
           onBooleanOp={store.applyBooleanOp}
           onAddGuide={store.addPageGuide}
           onRemoveGuide={store.removePageGuide}
+          onApplyStyle={store.applyStyleToNode}
+          onCreateStyle={store.createStyleFromNode}
+          onBindVariable={store.bindNodeVariable}
+          onUpdateComponentDef={store.updateComponentDef}
+          onCreateVariant={store.createComponentVariant}
+          onSetInstanceProp={store.setInstanceProp}
+          onSwapInstance={store.swapInstance}
         />
       </div>
 

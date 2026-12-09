@@ -1,14 +1,25 @@
 import type {
+  ComponentDef,
+  ComponentPropDef,
   DesignComment,
   DesignDocument,
   DesignGuide,
   DesignNode,
   DesignOperation,
   DesignPage,
+  DesignStyle,
+  DesignVariable,
+  LayoutGrid,
   NodeType,
   Paint,
   PathPoint,
+  ShadowEffect,
   Stroke,
+  StyleKind,
+  VariableBindings,
+  VariableCollection,
+  VariableType,
+  VariableValue,
 } from './types.js';
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
@@ -37,6 +48,235 @@ const VALID_NODE_TYPES = new Set<NodeType>([
 export function sanitizeImageDataUrl(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   return SAFE_IMAGE_DATA_URL_RE.test(value) ? value : undefined;
+}
+
+function sanitizeLayoutGrids(raw: unknown): LayoutGrid[] {
+  if (!Array.isArray(raw)) return [];
+  const grids: LayoutGrid[] = [];
+  for (const item of raw.slice(0, 8)) {
+    if (!item || typeof item !== 'object') continue;
+    const g = item as Record<string, unknown>;
+    grids.push({
+      pattern: g.pattern === 'rows' ? 'rows' : g.pattern === 'grid' ? 'grid' : 'columns',
+      count: Math.max(1, Math.min(24, Math.round(finiteNumber(g.count, 12)))),
+      gutter: Math.max(0, Math.min(200, finiteNumber(g.gutter, 16))),
+      margin: Math.max(0, Math.min(400, finiteNumber(g.margin, 24))),
+      color: sanitizeColor(g.color, 'rgba(99, 102, 241, 0.16)'),
+      visible: g.visible !== false,
+    });
+  }
+  return grids;
+}
+
+function sanitizeEffectsList(raw: unknown): ShadowEffect[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 4)
+    .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
+    .map((e) => ({
+      type: 'drop-shadow' as const,
+      color: sanitizeColor(e.color, 'rgba(15, 23, 42, 0.25)'),
+      offsetX: finiteNumber(e.offsetX, 0),
+      offsetY: finiteNumber(e.offsetY, 12),
+      blur: Math.max(0, Math.min(200, finiteNumber(e.blur, 24))),
+      visible: e.visible !== false,
+    }));
+}
+
+const VALID_BINDING_FIELDS = new Set<keyof VariableBindings>([
+  'fillColor',
+  'strokeColor',
+  'characters',
+  'visible',
+  'cornerRadius',
+  'opacity',
+]);
+
+function sanitizeVariableBindings(raw: unknown): VariableBindings | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: VariableBindings = {};
+  let hasAny = false;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (VALID_BINDING_FIELDS.has(k as keyof VariableBindings) && isSafeIdentifier(v)) {
+      out[k as keyof VariableBindings] = v;
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
+}
+
+function sanitizeComponentPropValues(raw: unknown): Record<string, boolean | string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, boolean | string> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 40)) {
+    if (!isSafeIdentifier(k)) continue;
+    if (typeof v === 'boolean') {
+      out[k] = v;
+      count++;
+    } else if (typeof v === 'string') {
+      out[k] = v.slice(0, 500);
+      count++;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+function sanitizeComponentProps(raw: unknown): ComponentPropDef[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const props: ComponentPropDef[] = [];
+  for (const item of raw.slice(0, 32)) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Record<string, unknown>;
+    if (!isSafeIdentifier(p.id)) continue;
+    const propType = p.type === 'boolean' ? 'boolean' : 'text';
+    props.push({
+      id: p.id,
+      name: typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 60) : 'Property',
+      type: propType,
+      defaultValue:
+        propType === 'boolean'
+          ? Boolean(p.defaultValue)
+          : typeof p.defaultValue === 'string'
+            ? p.defaultValue.slice(0, 500)
+            : '',
+      ...(isSafeIdentifier(p.targetNodeId) ? { targetNodeId: p.targetNodeId } : {}),
+    });
+  }
+  return props.length > 0 ? props : [];
+}
+
+function sanitizeVariantProperties(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 12)) {
+    if (typeof k === 'string' && k.trim() && typeof v === 'string' && v.trim()) {
+      out[k.trim().slice(0, 40)] = v.trim().slice(0, 60);
+      count++;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+function sanitizeStyle(raw: unknown): DesignStyle | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const s = stripUnsafeKeys(raw as Record<string, unknown>);
+  if (!isSafeIdentifier(s.id)) return null;
+  const kind: StyleKind =
+    s.kind === 'color' || s.kind === 'text' || s.kind === 'effect' || s.kind === 'grid'
+      ? s.kind
+      : 'color';
+  const style: DesignStyle = {
+    id: s.id,
+    name: typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 80) : 'Style',
+    kind,
+  };
+  if (kind === 'color') {
+    const paint = sanitizePaint(s.paint);
+    if (!paint) return null;
+    style.paint = paint;
+  } else if (kind === 'text' && s.text && typeof s.text === 'object') {
+    const t = s.text as Record<string, unknown>;
+    style.text = {
+      fontFamily:
+        typeof t.fontFamily === 'string' && t.fontFamily.trim()
+          ? t.fontFamily.replace(/[<>;{}]/g, '').slice(0, 120)
+          : 'Inter, system-ui, sans-serif',
+      fontSize: Math.max(4, Math.min(400, finiteNumber(t.fontSize, 16))),
+      fontWeight: Math.max(100, Math.min(900, finiteNumber(t.fontWeight, 500))),
+      lineHeight: Math.max(0.8, Math.min(4, finiteNumber(t.lineHeight, 1.4))),
+      letterSpacing: Math.max(-10, Math.min(40, finiteNumber(t.letterSpacing, 0))),
+    };
+  } else if (kind === 'effect') {
+    style.effects = sanitizeEffectsList(s.effects);
+  } else if (kind === 'grid') {
+    style.grids = sanitizeLayoutGrids(s.grids);
+  } else {
+    return null;
+  }
+  return style;
+}
+
+function sanitizeCollection(raw: unknown): VariableCollection | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const c = stripUnsafeKeys(raw as Record<string, unknown>);
+  if (!isSafeIdentifier(c.id) || !Array.isArray(c.modes)) return null;
+  const modes = c.modes
+    .slice(0, 8)
+    .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+    .filter((m) => isSafeIdentifier(m.id))
+    .map((m) => ({
+      id: m.id as string,
+      name: typeof m.name === 'string' && m.name.trim() ? m.name.trim().slice(0, 40) : 'Mode',
+    }));
+  if (modes.length === 0) return null;
+  const activeModeId =
+    isSafeIdentifier(c.activeModeId) && modes.some((m) => m.id === c.activeModeId)
+      ? c.activeModeId
+      : modes[0].id;
+  return {
+    id: c.id,
+    name: typeof c.name === 'string' && c.name.trim() ? c.name.trim().slice(0, 60) : 'Theme',
+    modes,
+    activeModeId,
+  };
+}
+
+function sanitizeVariable(raw: unknown): DesignVariable | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const v = stripUnsafeKeys(raw as Record<string, unknown>);
+  if (!isSafeIdentifier(v.id) || !isSafeIdentifier(v.collectionId)) return null;
+  const varType: VariableType =
+    v.type === 'color' || v.type === 'number' || v.type === 'string' || v.type === 'boolean'
+      ? v.type
+      : 'color';
+  const valuesByMode: Record<string, VariableValue> = {};
+  if (v.valuesByMode && typeof v.valuesByMode === 'object' && !Array.isArray(v.valuesByMode)) {
+    for (const [modeId, val] of Object.entries(v.valuesByMode as Record<string, unknown>).slice(0, 8)) {
+      if (!isSafeIdentifier(modeId)) continue;
+      if (varType === 'color') valuesByMode[modeId] = sanitizeColor(val, '#6366f1');
+      else if (varType === 'number') valuesByMode[modeId] = finiteNumber(val, 0);
+      else if (varType === 'boolean') valuesByMode[modeId] = Boolean(val);
+      else valuesByMode[modeId] = typeof val === 'string' ? val.slice(0, 500) : String(val ?? '');
+    }
+  }
+  return {
+    id: v.id,
+    collectionId: v.collectionId,
+    name: typeof v.name === 'string' && v.name.trim() ? v.name.trim().slice(0, 60) : 'token',
+    type: varType,
+    valuesByMode,
+  };
+}
+
+function sanitizeComponentEntry(key: string, val: unknown): ComponentDef | null {
+  if (!isSafeIdentifier(key) || !val || typeof val !== 'object') return null;
+  const comp = val as Record<string, unknown>;
+  if (
+    !isSafeIdentifier(comp.id) ||
+    comp.id !== key ||
+    !isSafeIdentifier(comp.masterNodeId) ||
+    !isSafeIdentifier(comp.pageId)
+  ) {
+    return null;
+  }
+  const variantProperties = sanitizeVariantProperties(comp.variantProperties);
+  const props = sanitizeComponentProps(comp.props);
+  return {
+    id: comp.id,
+    name: typeof comp.name === 'string' && comp.name.trim() ? comp.name.slice(0, 80) : 'Component',
+    ...(typeof comp.description === 'string' && comp.description.trim()
+      ? { description: comp.description.slice(0, 400) }
+      : {}),
+    masterNodeId: comp.masterNodeId,
+    pageId: comp.pageId,
+    ...(typeof comp.variantGroup === 'string' && comp.variantGroup.trim()
+      ? { variantGroup: comp.variantGroup.trim().slice(0, 80) }
+      : {}),
+    ...(variantProperties ? { variantProperties } : {}),
+    ...(props ? { props } : {}),
+  };
 }
 
 export const MAX_DOCUMENT_NODES = 5000;
@@ -257,18 +497,19 @@ export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
     patch.strokes = src.strokes.slice(0, 8).map(sanitizeStroke).filter((s): s is Stroke => Boolean(s));
   }
   if (Array.isArray(src.effects)) {
-    patch.effects = src.effects
-      .slice(0, 4)
-      .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
-      .map((e) => ({
-        type: 'drop-shadow' as const,
-        color: sanitizeColor(e.color, 'rgba(15, 23, 42, 0.25)'),
-        offsetX: finiteNumber(e.offsetX, 0),
-        offsetY: finiteNumber(e.offsetY, 12),
-        blur: Math.max(0, Math.min(200, finiteNumber(e.blur, 24))),
-        visible: e.visible !== false,
-      }));
+    patch.effects = sanitizeEffectsList(src.effects);
   }
+  if (Array.isArray(src.layoutGrids)) {
+    patch.layoutGrids = sanitizeLayoutGrids(src.layoutGrids);
+  }
+  if (isSafeIdentifier(src.fillStyleId)) patch.fillStyleId = src.fillStyleId;
+  if (isSafeIdentifier(src.textStyleId)) patch.textStyleId = src.textStyleId;
+  if (isSafeIdentifier(src.effectStyleId)) patch.effectStyleId = src.effectStyleId;
+  if (isSafeIdentifier(src.gridStyleId)) patch.gridStyleId = src.gridStyleId;
+  const bindings = sanitizeVariableBindings(src.variableBindings);
+  if (bindings) patch.variableBindings = bindings;
+  const propVals = sanitizeComponentPropValues(src.componentPropValues);
+  if (propVals) patch.componentPropValues = propVals;
   if (Array.isArray(src.interactions)) {
     patch.interactions = src.interactions
       .slice(0, 12)
@@ -350,6 +591,13 @@ function validateNode(raw: unknown): DesignNode | null {
     ...(isSafeIdentifier(r.componentId) ? { componentId: r.componentId } : {}),
     ...(patch.sourceNodeId ? { sourceNodeId: patch.sourceNodeId } : {}),
     ...(patch.overriddenFields ? { overriddenFields: patch.overriddenFields } : {}),
+    ...(patch.componentPropValues ? { componentPropValues: patch.componentPropValues } : {}),
+    ...(patch.layoutGrids ? { layoutGrids: patch.layoutGrids } : {}),
+    ...(patch.fillStyleId ? { fillStyleId: patch.fillStyleId } : {}),
+    ...(patch.textStyleId ? { textStyleId: patch.textStyleId } : {}),
+    ...(patch.effectStyleId ? { effectStyleId: patch.effectStyleId } : {}),
+    ...(patch.gridStyleId ? { gridStyleId: patch.gridStyleId } : {}),
+    ...(patch.variableBindings ? { variableBindings: patch.variableBindings } : {}),
     ...(patch.interactions ? { interactions: patch.interactions } : {}),
   };
 }
@@ -426,23 +674,39 @@ export function validateDesignDocument(
   const components: DesignDocument['components'] = {};
   if (src.components && typeof src.components === 'object' && !Array.isArray(src.components)) {
     for (const [key, val] of Object.entries(src.components as Record<string, unknown>).slice(0, 500)) {
-      if (!isSafeIdentifier(key) || !val || typeof val !== 'object') continue;
-      const comp = val as Record<string, unknown>;
-      if (
-        !isSafeIdentifier(comp.id) ||
-        comp.id !== key ||
-        !isSafeIdentifier(comp.masterNodeId) ||
-        !isSafeIdentifier(comp.pageId)
-      ) {
-        continue;
-      }
-      components[key] = {
-        id: comp.id,
-        name: typeof comp.name === 'string' && comp.name.trim() ? comp.name.slice(0, 80) : 'Component',
-        masterNodeId: comp.masterNodeId,
-        pageId: comp.pageId,
-      };
+      const entry = sanitizeComponentEntry(key, val);
+      if (entry) components[key] = entry;
     }
+  }
+
+  let styles: Record<string, DesignStyle> | undefined;
+  if (src.styles && typeof src.styles === 'object' && !Array.isArray(src.styles)) {
+    const out: Record<string, DesignStyle> = {};
+    for (const [key, val] of Object.entries(src.styles as Record<string, unknown>).slice(0, 300)) {
+      const st = sanitizeStyle(val);
+      if (st && st.id === key) out[key] = st;
+    }
+    styles = out;
+  }
+
+  let variableCollections: Record<string, VariableCollection> | undefined;
+  if (src.variableCollections && typeof src.variableCollections === 'object' && !Array.isArray(src.variableCollections)) {
+    const out: Record<string, VariableCollection> = {};
+    for (const [key, val] of Object.entries(src.variableCollections as Record<string, unknown>).slice(0, 50)) {
+      const col = sanitizeCollection(val);
+      if (col && col.id === key) out[key] = col;
+    }
+    variableCollections = out;
+  }
+
+  let variables: Record<string, DesignVariable> | undefined;
+  if (src.variables && typeof src.variables === 'object' && !Array.isArray(src.variables)) {
+    const out: Record<string, DesignVariable> = {};
+    for (const [key, val] of Object.entries(src.variables as Record<string, unknown>).slice(0, 500)) {
+      const vr = sanitizeVariable(val);
+      if (vr && vr.id === key) out[key] = vr;
+    }
+    variables = out;
   }
 
   return {
@@ -457,6 +721,9 @@ export function validateDesignDocument(
       nodes,
       components,
       comments,
+      ...(styles ? { styles } : {}),
+      ...(variableCollections ? { variableCollections } : {}),
+      ...(variables ? { variables } : {}),
     },
   };
 }
@@ -698,6 +965,107 @@ export function validateDesignOperation(
     case 'rename_document': {
       if (typeof src.name !== 'string') return { ok: false, error: 'Invalid document name' };
       return { ok: true, op: { type: 'rename_document', name: src.name.slice(0, 120) } };
+    }
+    case 'upsert_style': {
+      const style = sanitizeStyle(src.style);
+      if (!style) return { ok: false, error: 'Invalid style' };
+      return { ok: true, op: { type: 'upsert_style', style } };
+    }
+    case 'delete_style': {
+      if (!isSafeIdentifier(src.styleId)) return { ok: false, error: 'Invalid styleId' };
+      return { ok: true, op: { type: 'delete_style', styleId: src.styleId } };
+    }
+    case 'apply_style': {
+      if (!isSafeIdentifier(src.nodeId)) return { ok: false, error: 'Invalid nodeId' };
+      const kind: StyleKind =
+        src.kind === 'color' || src.kind === 'text' || src.kind === 'effect' || src.kind === 'grid'
+          ? src.kind
+          : 'color';
+      const styleId = src.styleId === null ? null : isSafeIdentifier(src.styleId) ? src.styleId : null;
+      return { ok: true, op: { type: 'apply_style', nodeId: src.nodeId, kind, styleId } };
+    }
+    case 'upsert_variable_collection': {
+      const collection = sanitizeCollection(src.collection);
+      if (!collection) return { ok: false, error: 'Invalid variable collection' };
+      return { ok: true, op: { type: 'upsert_variable_collection', collection } };
+    }
+    case 'set_collection_mode': {
+      if (!isSafeIdentifier(src.collectionId) || !isSafeIdentifier(src.modeId)) {
+        return { ok: false, error: 'Invalid set_collection_mode payload' };
+      }
+      return {
+        ok: true,
+        op: { type: 'set_collection_mode', collectionId: src.collectionId, modeId: src.modeId },
+      };
+    }
+    case 'upsert_variable': {
+      const variable = sanitizeVariable(src.variable);
+      if (!variable) return { ok: false, error: 'Invalid variable' };
+      return { ok: true, op: { type: 'upsert_variable', variable } };
+    }
+    case 'delete_variable': {
+      if (!isSafeIdentifier(src.variableId)) return { ok: false, error: 'Invalid variableId' };
+      return { ok: true, op: { type: 'delete_variable', variableId: src.variableId } };
+    }
+    case 'bind_variable': {
+      if (!isSafeIdentifier(src.nodeId) || !VALID_BINDING_FIELDS.has(src.field as keyof VariableBindings)) {
+        return { ok: false, error: 'Invalid bind_variable payload' };
+      }
+      const variableId =
+        src.variableId === null ? null : isSafeIdentifier(src.variableId) ? src.variableId : null;
+      return {
+        ok: true,
+        op: {
+          type: 'bind_variable',
+          nodeId: src.nodeId,
+          field: src.field as keyof VariableBindings,
+          variableId,
+        },
+      };
+    }
+    case 'update_component_def': {
+      if (!isSafeIdentifier(src.componentId) || !src.patch || typeof src.patch !== 'object') {
+        return { ok: false, error: 'Invalid update_component_def payload' };
+      }
+      const p = src.patch as Record<string, unknown>;
+      const patch: Partial<Pick<ComponentDef, 'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props'>> = {};
+      if (typeof p.name === 'string' && p.name.trim()) patch.name = p.name.trim().slice(0, 80);
+      if (typeof p.description === 'string') patch.description = p.description.slice(0, 400);
+      if (typeof p.variantGroup === 'string') patch.variantGroup = p.variantGroup.trim().slice(0, 80);
+      const vp = sanitizeVariantProperties(p.variantProperties);
+      if (vp) patch.variantProperties = vp;
+      const props = sanitizeComponentProps(p.props);
+      if (props !== undefined) patch.props = props;
+      return { ok: true, op: { type: 'update_component_def', componentId: src.componentId, patch } };
+    }
+    case 'set_instance_prop': {
+      if (!isSafeIdentifier(src.nodeId) || !isSafeIdentifier(src.propId)) {
+        return { ok: false, error: 'Invalid set_instance_prop payload' };
+      }
+      const value =
+        typeof src.value === 'boolean'
+          ? src.value
+          : typeof src.value === 'string'
+            ? src.value.slice(0, 500)
+            : '';
+      return {
+        ok: true,
+        op: { type: 'set_instance_prop', nodeId: src.nodeId, propId: src.propId, value },
+      };
+    }
+    case 'swap_instance': {
+      if (!isSafeIdentifier(src.nodeId) || !isSafeIdentifier(src.targetComponentId)) {
+        return { ok: false, error: 'Invalid swap_instance payload' };
+      }
+      return {
+        ok: true,
+        op: {
+          type: 'swap_instance',
+          nodeId: src.nodeId,
+          targetComponentId: src.targetComponentId,
+          ...(isSafeIdentifier(src.childSeed) ? { childSeed: src.childSeed } : {}),
+        },
+      };
     }
     default:
       return { ok: false, error: 'Unsupported operation type' };

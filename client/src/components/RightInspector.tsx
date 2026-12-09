@@ -4,11 +4,14 @@ import {
   createId,
   FRAME_PRESETS,
   type AxisAlign,
+  type ComponentDef,
   type DesignDocument,
   type DesignNode,
   type LayoutMode,
   type PrototypeInteraction,
   type SizingMode,
+  type StyleKind,
+  type VariableBindings,
 } from '@craftpad/shared';
 import type { BooleanOpKind } from '../engine/boolean.js';
 import type { InspectorMode } from '../state/useDesignStore.js';
@@ -33,6 +36,16 @@ interface RightInspectorProps {
   onBooleanOp?: (op: BooleanOpKind) => void;
   onAddGuide?: (orientation: 'horizontal' | 'vertical', position: number) => void;
   onRemoveGuide?: (guideId: string) => void;
+  onApplyStyle?: (nodeId: string, kind: StyleKind, styleId: string | null) => void;
+  onCreateStyle?: (nodeId: string, kind: StyleKind, name: string) => void;
+  onBindVariable?: (nodeId: string, field: keyof VariableBindings, variableId: string | null) => void;
+  onUpdateComponentDef?: (
+    componentId: string,
+    patch: Partial<Pick<ComponentDef, 'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props'>>,
+  ) => void;
+  onCreateVariant?: (componentId: string, variantName: string) => void;
+  onSetInstanceProp?: (nodeId: string, propId: string, value: boolean | string) => void;
+  onSwapInstance?: (nodeId: string, targetComponentId: string) => void;
 }
 
 export function RightInspector(props: RightInspectorProps) {
@@ -330,6 +343,195 @@ export function RightInspector(props: RightInspectorProps) {
               </label>
             )}
           </div>
+
+            {node.type === 'component' && node.componentId && doc.components[node.componentId] && (
+              <div className="panel-section">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h3 className="panel-title">Component & Variants</h3>
+                  {props.onCreateVariant && (
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      onClick={() => {
+                        const existingVariants = Object.values(doc.components).filter(
+                          (c) =>
+                            c.variantGroup &&
+                            c.variantGroup === doc.components[node.componentId!]?.variantGroup,
+                        ).length;
+                        props.onCreateVariant?.(node.componentId!, `Variant ${existingVariants + 1}`);
+                      }}
+                    >
+                      + Variant
+                    </button>
+                  )}
+                </div>
+                <div className="field-grid">
+                  <label className="field-label">
+                    Variant Group
+                    <input
+                      className="field-input"
+                      value={doc.components[node.componentId].variantGroup ?? ''}
+                      placeholder="e.g. Button"
+                      onChange={(e) =>
+                        props.onUpdateComponentDef?.(node.componentId!, {
+                          variantGroup: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="field-label">
+                    Variant Value
+                    <input
+                      className="field-input"
+                      value={doc.components[node.componentId].variantProperties?.Variant ?? ''}
+                      placeholder="e.g. Primary"
+                      onChange={(e) =>
+                        props.onUpdateComponentDef?.(node.componentId!, {
+                          variantProperties: {
+                            ...(doc.components[node.componentId!].variantProperties ?? {}),
+                            Variant: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+                <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ flex: 1, fontSize: 11 }}
+                    onClick={() => {
+                      const comp = doc.components[node.componentId!];
+                      const firstText = (node.children ?? [])
+                        .map((cid) => doc.nodes[cid])
+                        .find((c) => c?.type === 'text');
+                      const nextProps = [
+                        ...(comp.props ?? []),
+                        {
+                          id: createId('prop'),
+                          name: 'Label',
+                          type: 'text' as const,
+                          defaultValue: firstText?.characters ?? node.characters ?? 'Label',
+                          ...(firstText ? { targetNodeId: firstText.id } : {}),
+                        },
+                      ];
+                      props.onUpdateComponentDef?.(comp.id, { props: nextProps });
+                    }}
+                  >
+                    + Text Prop
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ flex: 1, fontSize: 11 }}
+                    onClick={() => {
+                      const comp = doc.components[node.componentId!];
+                      const firstChildId = node.children?.[0];
+                      const nextProps = [
+                        ...(comp.props ?? []),
+                        {
+                          id: createId('prop'),
+                          name: 'Show Icon',
+                          type: 'boolean' as const,
+                          defaultValue: true,
+                          ...(firstChildId ? { targetNodeId: firstChildId } : {}),
+                        },
+                      ];
+                      props.onUpdateComponentDef?.(comp.id, { props: nextProps });
+                    }}
+                  >
+                    + Boolean Prop
+                  </button>
+                </div>
+                {(doc.components[node.componentId].props ?? []).map((cp) => (
+                  <div
+                    key={cp.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      fontSize: 11,
+                      marginTop: 6,
+                      padding: '4px 6px',
+                      background: 'var(--bg-elevated)',
+                      borderRadius: 6,
+                    }}
+                  >
+                    <span>
+                      {cp.name} ({cp.type})
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Remove ${cp.name} prop`}
+                      onClick={() => {
+                        const comp = doc.components[node.componentId!];
+                        props.onUpdateComponentDef?.(comp.id, {
+                          props: (comp.props ?? []).filter((p) => p.id !== cp.id),
+                        });
+                      }}
+                    >
+                      <Trash2 size={11} aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {node.type === 'instance' && (
+              <div className="panel-section">
+                <h3 className="panel-title">Instance & Variants</h3>
+                <label className="field-label">
+                  Swap Component
+                  <select
+                    aria-label="Swap Component"
+                    className="field-input"
+                    value={node.componentId ?? ''}
+                    onChange={(e) => {
+                      if (e.target.value && e.target.value !== node.componentId) {
+                        props.onSwapInstance?.(node.id, e.target.value);
+                      }
+                    }}
+                  >
+                    {Object.values(doc.components).map((comp) => (
+                      <option key={comp.id} value={comp.id}>
+                        {comp.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {node.componentId &&
+                  (doc.components[node.componentId]?.props ?? []).map((cp) => {
+                    const val =
+                      node.componentPropValues?.[cp.id] !== undefined
+                        ? node.componentPropValues[cp.id]
+                        : cp.defaultValue;
+                    return cp.type === 'boolean' ? (
+                      <label
+                        key={cp.id}
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, marginTop: 6 }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(val)}
+                          onChange={(e) => props.onSetInstanceProp?.(node.id, cp.id, e.target.checked)}
+                        />
+                        {cp.name}
+                      </label>
+                    ) : (
+                      <label key={cp.id} className="field-label" style={{ marginTop: 6 }}>
+                        {cp.name}
+                        <input
+                          className="field-input"
+                          value={String(val)}
+                          onChange={(e) => props.onSetInstanceProp?.(node.id, cp.id, e.target.value)}
+                        />
+                      </label>
+                    );
+                  })}
+              </div>
+            )}
 
           <div className="panel-section">
             <h3 className="panel-title">Layout & Geometry</h3>
@@ -670,7 +872,40 @@ export function RightInspector(props: RightInspectorProps) {
 
           {node.type === 'text' && (
             <div className="panel-section">
-              <h3 className="panel-title">Typography</h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 className="panel-title">Typography</h3>
+                {props.onCreateStyle && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ fontSize: 10, padding: '2px 6px' }}
+                    onClick={() => props.onCreateStyle?.(node.id, 'text', `${node.name} Text`)}
+                  >
+                    + Style
+                  </button>
+                )}
+              </div>
+              {Object.values(doc.styles ?? {}).some((s) => s.kind === 'text') && (
+                <label className="field-label">
+                  Text Style
+                  <select
+                    className="field-input"
+                    value={node.textStyleId ?? ''}
+                    onChange={(e) =>
+                      props.onApplyStyle?.(node.id, 'text', e.target.value || null)
+                    }
+                  >
+                    <option value="">Custom</option>
+                    {Object.values(doc.styles ?? {})
+                      .filter((s) => s.kind === 'text')
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
               <label className="field-label">
                 Text Content
                 <textarea
@@ -782,10 +1017,67 @@ export function RightInspector(props: RightInspectorProps) {
           <div className="panel-section">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <h3 className="panel-title">Fill</h3>
-              <button type="button" className="secondary-btn" onClick={handleToggleGradient}>
-                {primaryFill?.type === 'linear-gradient' ? 'Use Solid' : 'Use Gradient'}
-              </button>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {props.onCreateStyle && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ fontSize: 10, padding: '2px 6px' }}
+                    onClick={() => props.onCreateStyle?.(node.id, 'color', `${node.name} Fill`)}
+                  >
+                    + Style
+                  </button>
+                )}
+                <button type="button" className="secondary-btn" onClick={handleToggleGradient}>
+                  {primaryFill?.type === 'linear-gradient' ? 'Use Solid' : 'Use Gradient'}
+                </button>
+              </div>
             </div>
+            {(Object.values(doc.styles ?? {}).some((s) => s.kind === 'color') ||
+              Object.values(doc.variables ?? {}).some((v) => v.type === 'color')) && (
+              <div className="field-grid" style={{ marginBottom: 6 }}>
+                <label className="field-label">
+                  Fill Style
+                  <select
+                    aria-label="Fill Style"
+                    className="field-input"
+                    value={node.fillStyleId ?? ''}
+                    onChange={(e) =>
+                      props.onApplyStyle?.(node.id, 'color', e.target.value || null)
+                    }
+                  >
+                    <option value="">None</option>
+                    {Object.values(doc.styles ?? {})
+                      .filter((s) => s.kind === 'color')
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label className="field-label">
+                  Color Variable
+                  <select
+                    aria-label="Color Variable"
+                    className="field-input"
+                    value={node.variableBindings?.fillColor ?? ''}
+                    onChange={(e) =>
+                      props.onBindVariable?.(node.id, 'fillColor', e.target.value || null)
+                    }
+                  >
+                    <option value="">Unbound</option>
+                    {Object.values(doc.variables ?? {})
+                      .filter((v) => v.type === 'color')
+                      .map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </div>
+            )}
             <div className="field-grid">
               <label className="field-label">
                 {primaryFill?.type === 'linear-gradient' ? 'Start Color' : 'Color'}
@@ -899,6 +1191,38 @@ export function RightInspector(props: RightInspectorProps) {
               Drop Shadow
             </label>
           </div>
+
+          {(node.type === 'frame' || node.type === 'component') && (
+            <div className="panel-section">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 className="panel-title">Layout Grid</h3>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  style={{ fontSize: 11 }}
+                  onClick={() =>
+                    onUpdateNode(node.id, {
+                      layoutGrids:
+                        node.layoutGrids && node.layoutGrids.length > 0
+                          ? []
+                          : [
+                              {
+                                pattern: 'columns',
+                                count: 12,
+                                gutter: 16,
+                                margin: 24,
+                                color: 'rgba(99, 102, 241, 0.16)',
+                                visible: true,
+                              },
+                            ],
+                    })
+                  }
+                >
+                  {node.layoutGrids && node.layoutGrids.length > 0 ? 'Remove Grid' : '+ 12-Col Grid'}
+                </button>
+              </div>
+            </div>
+          )}
         </>
       ) : mode === 'prototype' ? (
         <div className="panel-section">

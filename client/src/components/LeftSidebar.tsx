@@ -11,6 +11,7 @@ import {
   Frame,
   Layers,
   Lock,
+  Palette,
   Plus,
   Search,
   Square,
@@ -20,7 +21,15 @@ import {
   Type,
   Unlock,
 } from 'lucide-react';
-import { type DesignDocument, type DesignNode } from '@craftpad/shared';
+import {
+  createId,
+  type ComponentDef,
+  type DesignDocument,
+  type DesignNode,
+  type DesignStyle,
+  type DesignVariable,
+  type StyleKind,
+} from '@craftpad/shared';
 
 interface LeftSidebarProps {
   doc: DesignDocument;
@@ -33,9 +42,17 @@ interface LeftSidebarProps {
   onUpdateNode: (nodeId: string, patch: Partial<DesignNode>) => void;
   onInstantiateComponent: (componentId: string) => void;
   onCreateComponent: () => void;
+  onCreateVariant?: (componentId: string, variantName: string) => void;
   onReorderLayer?: (nodeId: string, dir: 'up' | 'down') => void;
   onGroup?: () => void;
   onUngroup?: () => void;
+  onUpsertStyle?: (style: DesignStyle) => void;
+  onDeleteStyle?: (styleId: string) => void;
+  onApplyStyle?: (nodeId: string, kind: StyleKind, styleId: string | null) => void;
+  onEnsureThemeCollection?: () => string;
+  onSetCollectionMode?: (collectionId: string, modeId: string) => void;
+  onUpsertVariable?: (variable: DesignVariable) => void;
+  onDeleteVariable?: (variableId: string) => void;
 }
 
 function NodeIcon({ type }: { type: DesignNode['type'] }) {
@@ -53,14 +70,19 @@ function NodeIcon({ type }: { type: DesignNode['type'] }) {
 
 export function LeftSidebar(props: LeftSidebarProps) {
   const { doc, selectedIds } = props;
-  const [tab, setTab] = useState<'layers' | 'assets'>('layers');
+  const [tab, setTab] = useState<'layers' | 'assets' | 'tokens'>('layers');
   const [layerQuery, setLayerQuery] = useState('');
+  const [newVarName, setNewVarName] = useState('primary');
+  const [newStyleName, setNewStyleName] = useState('Brand Primary');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [renamingPageId, setRenamingPageId] = useState<string | null>(null);
   const [pageDraft, setPageDraft] = useState('');
   const activePage = doc.pages.find((p) => p.id === doc.activePageId) ?? doc.pages[0];
   const components = Object.values(doc.components);
+  const styles = Object.values(doc.styles ?? {});
+  const collections = Object.values(doc.variableCollections ?? {});
+  const variables = Object.values(doc.variables ?? {});
   const normalizedQuery = layerQuery.trim().toLowerCase();
 
   const matchesQuery = (nodeId: string): boolean => {
@@ -307,6 +329,17 @@ export function LeftSidebar(props: LeftSidebarProps) {
             <Component size={13} aria-hidden="true" /> Assets ({components.length})
           </span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'tokens'}
+          className="tab-btn"
+          onClick={() => setTab('tokens')}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Palette size={13} aria-hidden="true" /> Tokens
+          </span>
+        </button>
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
@@ -359,43 +392,276 @@ export function LeftSidebar(props: LeftSidebarProps) {
               <Component size={14} aria-hidden="true" />
               <span>Create Component from Selection</span>
             </button>
-            {components.length === 0 ? (
-              <p style={{ color: 'var(--text-muted)', fontSize: 12, padding: 6 }}>
-                Select any frame or shape and click "Create Component" to build reusable UI assets.
-              </p>
-            ) : (
-              components.map((comp) => (
-                <div
-                  key={comp.id}
-                  style={{
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: 8,
-                    padding: 10,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    background: 'var(--bg-elevated)',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: '#c084fc' }}>
-                      ❖ {comp.name}
+            {tab === 'assets' ? (
+              components.length === 0 ? (
+                <p style={{ color: 'var(--text-muted)', fontSize: 12, padding: 6 }}>
+                  Select any frame or shape and click "Create Component" to build reusable UI assets.
+                </p>
+              ) : (
+                components.map((comp: ComponentDef) => (
+                  <div
+                    key={comp.id}
+                    style={{
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 8,
+                      padding: 10,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      background: 'var(--bg-elevated)',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: '#c084fc' }}>
+                        ❖ {comp.name}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {comp.variantGroup
+                          ? `Group: ${comp.variantGroup}${comp.variantProperties ? ` (${Object.values(comp.variantProperties).join(', ')})` : ''}`
+                          : comp.description ?? 'Reusable Component'}
+                      </div>
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      {comp.description ?? 'Reusable Component'}
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      {props.onCreateVariant && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="Add Variant"
+                          aria-label={`Add variant to ${comp.name}`}
+                          onClick={() => props.onCreateVariant?.(comp.id, 'Secondary')}
+                        >
+                          <Plus size={13} aria-hidden="true" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Insert ${comp.name} instance`}
+                        onClick={() => props.onInstantiateComponent(comp.id)}
+                      >
+                        <CopyPlus size={14} aria-hidden="true" />
+                      </button>
                     </div>
                   </div>
+                ))
+              )
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                  Variable Modes
+                </div>
+                {collections.length === 0 ? (
                   <button
                     type="button"
-                    className="icon-btn"
-                    aria-label={`Insert ${comp.name} instance`}
-                    onClick={() => props.onInstantiateComponent(comp.id)}
+                    className="secondary-btn"
+                    onClick={() => {
+                      const colId = props.onEnsureThemeCollection?.() ?? 'col_theme';
+                      props.onUpsertVariable?.({
+                        id: createId('var'),
+                        collectionId: colId,
+                        name: 'surface/primary',
+                        type: 'color',
+                        valuesByMode: { mode_light: '#ffffff', mode_dark: '#18181f' },
+                      });
+                    }}
                   >
-                    <CopyPlus size={14} aria-hidden="true" />
+                    + Initialize Theme Tokens (Light / Dark)
+                  </button>
+                ) : (
+                  collections.map((col) => (
+                    <div
+                      key={col.id}
+                      style={{
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: 8,
+                        padding: 8,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                        background: 'var(--bg-elevated)',
+                      }}
+                    >
+                      <div style={{ fontSize: 12, fontWeight: 600 }}>{col.name}</div>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {col.modes.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={col.activeModeId === m.id ? 'primary-btn' : 'secondary-btn'}
+                            style={{ padding: '4px 8px', fontSize: 11 }}
+                            onClick={() => props.onSetCollectionMode?.(col.id, m.id)}
+                          >
+                            {m.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
+
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <input
+                    aria-label="New variable name"
+                    className="field-input"
+                    style={{ fontSize: 11, padding: '4px 6px' }}
+                    value={newVarName}
+                    onChange={(e) => setNewVarName(e.target.value)}
+                    placeholder="Variable name"
+                  />
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                    onClick={() => {
+                      const colId = props.onEnsureThemeCollection?.() ?? collections[0]?.id ?? 'col_theme';
+                      const col = doc.variableCollections?.[colId];
+                      const valuesByMode: Record<string, string> = {};
+                      for (const m of col?.modes ?? [{ id: 'mode_light', name: 'Light' }, { id: 'mode_dark', name: 'Dark' }]) {
+                        valuesByMode[m.id] = m.id.includes('dark') ? '#38bdf8' : '#6366f1';
+                      }
+                      props.onUpsertVariable?.({
+                        id: createId('var'),
+                        collectionId: colId,
+                        name: newVarName.trim() || 'accent',
+                        type: 'color',
+                        valuesByMode,
+                      });
+                    }}
+                  >
+                    + Var
                   </button>
                 </div>
-              ))
+
+                {variables.map((v) => {
+                  const col = doc.variableCollections?.[v.collectionId];
+                  const activeMode = col?.activeModeId ?? Object.keys(v.valuesByMode)[0] ?? 'mode_light';
+                  const currentVal = v.valuesByMode[activeMode];
+                  return (
+                    <div
+                      key={v.id}
+                      style={{
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: 6,
+                        padding: 6,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        fontSize: 11,
+                      }}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {v.name}
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        {v.type === 'color' && (
+                          <input
+                            type="color"
+                            aria-label={`Color for ${v.name}`}
+                            value={typeof currentVal === 'string' && currentVal.startsWith('#') ? currentVal : '#6366f1'}
+                            onChange={(e) =>
+                              props.onUpsertVariable?.({
+                                ...v,
+                                valuesByMode: { ...v.valuesByMode, [activeMode]: e.target.value },
+                              })
+                            }
+                          />
+                        )}
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`Delete variable ${v.name}`}
+                          onClick={() => props.onDeleteVariable?.(v.id)}
+                        >
+                          <Trash2 size={11} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginTop: 4 }}>
+                  Design Styles ({styles.length})
+                </div>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <input
+                    aria-label="New color style name"
+                    className="field-input"
+                    style={{ fontSize: 11, padding: '4px 6px' }}
+                    value={newStyleName}
+                    onChange={(e) => setNewStyleName(e.target.value)}
+                    placeholder="Style name"
+                  />
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                    onClick={() => {
+                      props.onUpsertStyle?.({
+                        id: createId('sty'),
+                        name: newStyleName.trim() || 'Color Style',
+                        kind: 'color',
+                        paint: { type: 'solid', color: '#6366f1', opacity: 1, visible: true },
+                      });
+                    }}
+                  >
+                    + Style
+                  </button>
+                </div>
+                {styles.map((st) => (
+                  <div
+                    key={st.id}
+                    style={{
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 6,
+                      padding: 6,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      fontSize: 11,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="menu-item"
+                      style={{ flex: 1, padding: '2px 4px', background: 'transparent' }}
+                      disabled={selectedIds.length !== 1}
+                      title="Apply style to selected layer"
+                      onClick={() => {
+                        if (selectedIds.length === 1) {
+                          props.onApplyStyle?.(selectedIds[0], st.kind, st.id);
+                        }
+                      }}
+                    >
+                      <span>{st.name}</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>{st.kind}</span>
+                    </button>
+                    {st.kind === 'color' && st.paint?.type === 'solid' && (
+                      <input
+                        type="color"
+                        aria-label={`Color for ${st.name}`}
+                        value={st.paint.color.startsWith('#') ? st.paint.color : '#6366f1'}
+                        onChange={(e) =>
+                          props.onUpsertStyle?.({
+                            ...st,
+                            paint: { ...st.paint!, type: 'solid', color: e.target.value },
+                          })
+                        }
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Delete style ${st.name}`}
+                      onClick={() => props.onDeleteStyle?.(st.id)}
+                    >
+                      <Trash2 size={11} aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}

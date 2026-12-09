@@ -61,6 +61,73 @@ export interface PathPoint {
   cp2y?: number;
 }
 
+export type StyleKind = 'color' | 'text' | 'effect' | 'grid';
+
+export interface LayoutGrid {
+  pattern: 'columns' | 'rows' | 'grid';
+  count: number;
+  gutter: number;
+  margin: number;
+  color: string;
+  visible: boolean;
+}
+
+export interface DesignStyle {
+  id: string;
+  name: string;
+  kind: StyleKind;
+  paint?: Paint;
+  text?: {
+    fontFamily: string;
+    fontSize: number;
+    fontWeight: number;
+    lineHeight: number;
+    letterSpacing: number;
+  };
+  effects?: ShadowEffect[];
+  grids?: LayoutGrid[];
+}
+
+export type VariableType = 'color' | 'number' | 'string' | 'boolean';
+export type VariableValue = string | number | boolean;
+
+export interface VariableMode {
+  id: string;
+  name: string;
+}
+
+export interface VariableCollection {
+  id: string;
+  name: string;
+  modes: VariableMode[];
+  activeModeId: string;
+}
+
+export interface DesignVariable {
+  id: string;
+  collectionId: string;
+  name: string;
+  type: VariableType;
+  valuesByMode: Record<string, VariableValue>;
+}
+
+export interface ComponentPropDef {
+  id: string;
+  name: string;
+  type: 'boolean' | 'text';
+  defaultValue: boolean | string;
+  targetNodeId?: string;
+}
+
+export interface VariableBindings {
+  fillColor?: string;
+  strokeColor?: string;
+  characters?: string;
+  visible?: string;
+  cornerRadius?: string;
+  opacity?: string;
+}
+
 export interface PrototypeInteraction {
   id: string;
   trigger: 'on-click' | 'on-hover';
@@ -122,6 +189,14 @@ export interface DesignNode {
   componentId?: string;
   sourceNodeId?: string;
   overriddenFields?: string[];
+  componentPropValues?: Record<string, boolean | string>;
+  // Design system bindings & layout grids
+  layoutGrids?: LayoutGrid[];
+  fillStyleId?: string;
+  textStyleId?: string;
+  effectStyleId?: string;
+  gridStyleId?: string;
+  variableBindings?: VariableBindings;
   // Prototype interactions
   interactions?: PrototypeInteraction[];
 }
@@ -146,6 +221,9 @@ export interface ComponentDef {
   description?: string;
   masterNodeId: string;
   pageId: string;
+  variantGroup?: string;
+  variantProperties?: Record<string, string>;
+  props?: ComponentPropDef[];
 }
 
 export interface DesignComment {
@@ -170,6 +248,9 @@ export interface DesignDocument {
   nodes: Record<string, DesignNode>;
   components: Record<string, ComponentDef>;
   comments: DesignComment[];
+  styles?: Record<string, DesignStyle>;
+  variableCollections?: Record<string, VariableCollection>;
+  variables?: Record<string, DesignVariable>;
 }
 
 export interface ProjectSummary {
@@ -296,6 +377,60 @@ export type DesignOperation =
   | {
       type: 'rename_document';
       name: string;
+    }
+  | {
+      type: 'upsert_style';
+      style: DesignStyle;
+    }
+  | {
+      type: 'delete_style';
+      styleId: string;
+    }
+  | {
+      type: 'apply_style';
+      nodeId: string;
+      kind: StyleKind;
+      styleId: string | null;
+    }
+  | {
+      type: 'upsert_variable_collection';
+      collection: VariableCollection;
+    }
+  | {
+      type: 'set_collection_mode';
+      collectionId: string;
+      modeId: string;
+    }
+  | {
+      type: 'upsert_variable';
+      variable: DesignVariable;
+    }
+  | {
+      type: 'delete_variable';
+      variableId: string;
+    }
+  | {
+      type: 'bind_variable';
+      nodeId: string;
+      field: keyof VariableBindings;
+      variableId: string | null;
+    }
+  | {
+      type: 'update_component_def';
+      componentId: string;
+      patch: Partial<Pick<ComponentDef, 'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props'>>;
+    }
+  | {
+      type: 'set_instance_prop';
+      nodeId: string;
+      propId: string;
+      value: boolean | string;
+    }
+  | {
+      type: 'swap_instance';
+      nodeId: string;
+      targetComponentId: string;
+      childSeed?: string;
     };
 
 export type CollabClientMessage =
