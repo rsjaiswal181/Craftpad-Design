@@ -1,10 +1,10 @@
 # Installation Guide
 
-Official desktop releases are published at [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.1.0).
+Official desktop releases are published at [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.2.0).
 
 ## macOS (Apple Silicon & Intel Universal)
 
-- **Package:** [`craftPadDesign-macOS.dmg`](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.1.0/craftPadDesign-macOS.dmg)
+- **Package:** [`craftPadDesign-macOS.dmg`](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.2.0/craftPadDesign-macOS.dmg)
 - **Bundle ID:** `com.craftpad.design`
 - **Architecture:** Universal (`arm64` + `x86_64`)
 
@@ -17,7 +17,7 @@ Official desktop releases are published at [GitHub Releases](https://github.com/
 
 ## Windows 10 / 11 (64-bit)
 
-- **Package:** [`craftPadDesign-Windows-Setup.exe`](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.1.0/craftPadDesign-Windows-Setup.exe)
+- **Package:** [`craftPadDesign-Windows-Setup.exe`](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.2.0/craftPadDesign-Windows-Setup.exe)
 - **Installer Type:** NSIS setup with Desktop shortcut, Start Menu shortcut, `.craftpad` / `craftpad://` associations, and uninstaller.
 
 ### Steps

@@ -142,14 +142,13 @@ jobs:
           - **macOS (Universal — Apple Silicon & Intel):** `craftPadDesign-macOS.dmg`
           - **Windows (64-bit NSIS Installer):** `craftPadDesign-Windows-Setup.exe`
 
-          ## Highlights
-          - Browser & native Electron desktop studio with multi-tab workspace shell
-          - Infinite pan/zoom design canvas, frames & device presets, Bézier vector pen + node editing, Boolean ops (`Union`/`Subtract`/`Intersect`/`Exclude`), shapes, text, gradients & shadows
-          - Auto-layout frames (`Hug`/`Fill`/padding/alignment), reusable components with deep instance propagation, Rulers & persistent Guides, smart alignment snap guides
-          - Interactive prototype wiring (`On Click`/`On Hover`, `Overlay`, `Dissolve`/`Slide Left`) and live Prototype Preview player
-          - Real-time multiplayer collaboration over WebSockets with live cursors, comments, offline op queue replay & idempotent deduplication
-          - Export to `.craftpad`, `.svg`, `.png`, `.pdf`, and CSS inspect tokens
-          - Responsive dark-themed login & dashboard hero banner framing (`1024×682` `object-fit: contain`) without edge cropping
+          ## Highlights (v1.2.0)
+          - Browser & native Electron desktop studio (`craftPadDesign v1.2.0`) with multi-tab workspace shell
+          - **Figma Migration & Clipboard Bridge:** Import from Figma REST API v1, SVG vector parser, PNG/JPG/PDF, standalone `figma-plugin/` (`.craftpad.json`), or paste SVG/Figma HTML payloads directly onto the canvas with persisted Import Quality Reports
+          - **Developer Mode (`Shift+D`) & Visual Inspect:** Read-only engineering lock, Visual Box Model, hover pixel calipers, Focus View isolation, `px`/`rem`/`%` units, 5-stage `devStatus`, saved checkpoint diffs, and Component Playground
+          - **15-Target Design-to-Code Engine & Code Connect:** Generate code for React, Next.js, Tailwind, HTML/CSS, Vanilla JS, Vue, Nuxt, Angular, Svelte, React Native, Flutter, SwiftUI, and Jetpack Compose + live Code Connect component mappings
+          - **Model Context Protocol (`@craftpad/mcp`):** Independent `stdio` & Bearer-authenticated Streamable HTTP MCP server for Claude Desktop, Claude Code, Cursor & VS Code MCP clients
+          - **Handoff & Batch Exports:** Export `@1x`/`@2x`/`@3x` PNG, JPG, SVG, PDF, Batch Frames ZIP, Design Tokens JSON, and full Developer Handoff ZIP packages
 
           ## Installation Instructions
           ### macOS
