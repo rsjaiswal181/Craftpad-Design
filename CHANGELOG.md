@@ -6,7 +6,7 @@ All notable changes to **craftPadDesign** are documented in this file.
 
 ### Fixed (Login Banner & Desktop Verification)
 - **Login & Dashboard Banner Cropping (`LoginScreen.tsx`, `WorkspaceHub.tsx`, `tokens.css`):** Fixed excessive zoom/edge clipping on `/brand/banner.jpg` (`1024×682`, `3:2` landscape) caused by `object-fit: cover` inside a tall portrait split container (`minBlockSize: 320` stretching to form height `~620px`). Replaced with `.login-card` / `.login-showcase` / `.login-banner-frame` (`aspect-ratio: 1024 / 682`, `object-fit: contain`, crisp `@media (max-width: 780px)` stack breakpoint, and seamless dark studio palette) so 100% of the logo, tagline (`Design. Create. Collaborate.`), and artwork display uncropped across desktop and resized Electron windows.
-- **macOS Universal DMG & Public Release (`v1.0.4`):** Built fresh universal `.dmg`, verified `hdiutil verify` CRC32 `$0E372816` VALID, installed cleanly into `/Applications/craftPadDesign.app`, verified `codesign --verify --deep --strict`, and published release assets cleanly on GitHub Releases (`v1.0.4`).
+- **macOS Universal DMG & Public Release (`v1.0.4`):** Built fresh universal `.dmg` locally (`199,846,761` bytes, CRC32 `$0E372816` VALID), installed cleanly into `/Applications/craftPadDesign.app`, verified `codesign --verify --deep --strict`, and published `v1.0.4` on GitHub Releases (`craftPadDesign-macOS.dmg` `228,322,692` bytes, SHA256 `b99c1b2457c289cd36abd3411847c2766cdde6c76f77a9ba4dd14d5b95e5b6a7`, CRC32 `$BE0816AB` VALID; `craftPadDesign-Windows-Setup.exe` `162,379,530` bytes).
 
 ### Added
 - **Editor & Design Engine**:
