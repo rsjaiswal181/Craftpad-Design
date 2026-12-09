@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>craftPadDesign Bridge</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+        background: #14141b;
+        color: #f8fafc;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 4px;
+      }
+      p {
+        font-size: 12px;
+        color: #94a3b8;
+        margin: 0 0 14px;
+        line-height: 1.45;
+      }
+      .card {
+        background: #1d1d27;
+        border: 1px solid #2e2e3e;
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 12px;
+      }
+      label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        margin-bottom: 8px;
+      }
+      button {
+        width: 100%;
+        padding: 9px 12px;
+        border-radius: 8px;
+        border: 0;
+        background: #6366f1;
+        color: #ffffff;
+        font-weight: 600;
+        font-size: 12px;
+        cursor: pointer;
+        margin-bottom: 8px;
+      }
+      button.secondary {
+        background: #282838;
+        border: 1px solid #3c3c52;
+      }
+      pre {
+        margin: 8px 0 0;
+        font-size: 11px;
+        color: #cbd5e1;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>craftPadDesign Bridge</h1>
+    <p>Export selected Figma layers or the current page as an editable <code>.craftpad.json</code> package.</p>
+
+    <div class="card">
+      <label>
+        <input type="radio" name="scope" value="selection" checked />
+        Export current selection (falls back to page if empty)
+      </label>
+      <label>
+        <input type="radio" name="scope" value="page" />
+        Export entire current page
+      </label>
+      <label>
+        <input type="checkbox" id="includeImages" checked />
+        Embed PNG image fills (up to 1.2 MB each)
+      </label>
+    </div>
+
+    <button id="exportBtn" type="button">Export .craftpad.json</button>
+    <button id="copyBtn" type="button" class="secondary" disabled>Copy JSON for Clipboard Paste</button>
+    <pre id="status">Ready to export.</pre>
+
+    <script>
+      let lastBundleText = '';
+      const statusEl = document.getElementById('status');
+      const copyBtn = document.getElementById('copyBtn');
+
+      document.getElementById('exportBtn').onclick = () => {
+        const scope = document.querySelector('input[name="scope"]:checked').value;
+        const includeImages = document.getElementById('includeImages').checked;
+        statusEl.textContent = 'Extracting nodes & assets...';
+        parent.postMessage({ pluginMessage: { type: 'export', scope, includeImages } }, '*');
+      };
+
+      copyBtn.onclick = async () => {
+        if (!lastBundleText) return;
+        await navigator.clipboard.writeText(lastBundleText);
+        statusEl.textContent = 'Copied! Press Cmd/Ctrl+V inside craftPadDesign.';
+      };
+
+      window.onmessage = (event) => {
+        const msg = event.data && event.data.pluginMessage;
+        if (!msg || msg.type !== 'exported') return;
+        lastBundleText = JSON.stringify(msg.bundle, null, 2);
+        copyBtn.disabled = false;
+        const st = msg.bundle.stats;
+        statusEl.textContent =
+          'Exported ' +
+          st.nodesExported +
+          ' node(s), ' +
+          st.imagesExported +
+          ' image(s), ' +
+          st.warningsCount +
+          ' warning(s).';
+
+        const blob = new Blob([lastBundleText], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download =
+          (msg.bundle.figmaFile.name || 'design').replace(/[^a-z0-9_-]+/gi, '-').toLowerCase() +
+          '.craftpad.json';
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+    </script>
+  </body>
+</html>

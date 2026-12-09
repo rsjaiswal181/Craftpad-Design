@@ -17,6 +17,7 @@ import {
   exportNodeToSvg,
   exportPageToSvg,
 } from './engine/export.js';
+import { readClipboardDataEvent } from './engine/clipboardParser.js';
 import { getAbsoluteBounds } from './engine/geometry.js';
 import { renderDesignCanvas } from './engine/renderer.js';
 import { useDesignStore } from './state/useDesignStore.js';
@@ -39,6 +40,7 @@ export function App() {
   const [rightWidth, setRightWidth] = useState(296);
   const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [pasteNotice, setPasteNotice] = useState<{ text: string; isWarning?: boolean } | null>(null);
   const collabDialogRef = useRef<HTMLDialogElement>(null);
   const versionsDialogRef = useRef<HTMLDialogElement>(null);
   const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
@@ -105,9 +107,6 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === 'c') {
         e.preventDefault();
         store.copySelected();
-      } else if (mod && e.key.toLowerCase() === 'v') {
-        e.preventDefault();
-        store.pasteClipboard();
       } else if (mod && e.key.toLowerCase() === 'g' && !e.shiftKey) {
         e.preventDefault();
         store.groupSelected();
@@ -156,6 +155,50 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, [store]);
+
+  // External Figma / SVG / JSON / Raster Clipboard Paste Handler
+  useEffect(() => {
+    const onPaste = async (e: ClipboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (!store.doc) return;
+      if (store.mode === 'inspect') return;
+      const origin = {
+        x: Math.round((-store.pan.x + 180) / store.zoom),
+        y: Math.round((-store.pan.y + 120) / store.zoom),
+      };
+      const parsed = await readClipboardDataEvent(e.clipboardData, origin);
+      if (parsed.kind === 'empty' || parsed.subtrees.length === 0) {
+        store.pasteClipboard();
+        return;
+      }
+      e.preventDefault();
+      const insertedRootIds: string[] = [];
+      for (const tree of parsed.subtrees) {
+        store.sendOp({
+          type: 'add_subtree',
+          pageId: store.doc.activePageId,
+          rootId: tree.rootId,
+          parentId: null,
+          nodes: tree.nodes,
+        });
+        insertedRootIds.push(tree.rootId);
+      }
+      if (insertedRootIds.length > 0) {
+        store.updateSelection(insertedRootIds);
+      }
+      if (parsed.notice) {
+        setPasteNotice({ text: parsed.notice, isWarning: parsed.isWarning });
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
   }, [store]);
 
   useEffect(() => {
@@ -831,6 +874,39 @@ export function App() {
         existingReport={activeDoc.importReport ?? null}
         onImportedProject={(proj) => openProject(proj.id)}
       />
+      {pasteNotice && (
+        <div
+          role="status"
+          aria-label="Clipboard Import Notice"
+          style={{
+            position: 'fixed',
+            insetBlockEnd: 46,
+            insetInlineStart: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 80,
+            padding: '8px 14px',
+            borderRadius: 10,
+            border: `1px solid ${pasteNotice.isWarning ? '#f59e0b' : 'var(--accent)'}`,
+            background: 'var(--bg-panel)',
+            color: 'var(--text-primary)',
+            fontSize: 12,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.4)',
+          }}
+        >
+          <span>{pasteNotice.text}</span>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Dismiss clipboard notice"
+            onClick={() => setPasteNotice(null)}
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -736,3 +736,22 @@ test('BATCH5-IMPORT — SVG & .craftpad.json Figma Migration, Editable Layers & 
   await page.reload();
   await expect(page.locator('.layer-row', { hasText: 'Headline' })).toBeVisible();
 });
+
+test('BATCH6-CLIPBOARD — Figma HTML/SVG & .craftpad.json Clipboard Paste Reconstructs Editable Canvas Nodes', async ({
+  page,
+}) => {
+  await signInBlank(page, 'Batch 6 Clipboard QA');
+
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData(
+      'text/html',
+      '<span data-metadata="<!--(figmeta)clip(/figmeta)-->"></span><svg viewBox="0 0 220 90"><rect id="PastedBadge" x="0" y="0" width="220" height="90" rx="12" fill="#10b981"/><text id="PastedCopy" x="24" y="52" font-size="18" fill="#ffffff">Clipboard Editable</text></svg>',
+    );
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+
+  await expect(page.getByRole('status', { name: 'Clipboard Import Notice' })).toContainText('Figma vector pasted');
+  await expect(page.locator('.layer-row', { hasText: 'PastedBadge' })).toBeVisible();
+  await expect(page.locator('.layer-row', { hasText: 'PastedCopy' })).toBeVisible();
+});

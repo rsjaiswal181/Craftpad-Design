@@ -1,0 +1,10 @@
+{
+  "name": "craftpad-figma-bridge",
+  "version": "1.2.0",
+  "private": true,
+  "description": "Figma-to-craftPadDesign bridge plugin exporting .craftpad.json interchange bundles.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('src/ui.html','dist/ui.html')\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}
