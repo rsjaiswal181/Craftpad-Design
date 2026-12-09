@@ -19,6 +19,7 @@ export function CodegenPanel({ doc, selectedIds }: CodegenPanelProps) {
   const [target, setTarget] = useState<CodegenTarget>('react-ts');
   const [scope, setScope] = useState<CodegenScope>('frame');
   const [useTokens, setUseTokens] = useState(true);
+  const [useProjectMappings, setUseProjectMappings] = useState(true);
   const [regenSeed, setRegenSeed] = useState(0);
   const [selectedFileIndex, setSelectedFileIndex] = useState(0);
   const [showPreview, setShowPreview] = useState(false);
@@ -31,8 +32,9 @@ export function CodegenPanel({ doc, selectedIds }: CodegenPanelProps) {
         selectedIds,
         pageId: doc.activePageId,
         useTokens,
+        useProjectMappings,
       }),
-    [doc, target, scope, selectedIds, useTokens, regenSeed],
+    [doc, target, scope, selectedIds, useTokens, useProjectMappings, regenSeed],
   );
 
   const activeFile = result.files[selectedFileIndex] ?? result.files[0];
@@ -125,6 +127,14 @@ export function CodegenPanel({ doc, selectedIds }: CodegenPanelProps) {
           onChange={(e) => setUseTokens(e.target.checked)}
         />
         Use Design System CSS Tokens
+      </label>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+        <input
+          type="checkbox"
+          checked={useProjectMappings}
+          onChange={(e) => setUseProjectMappings(e.target.checked)}
+        />
+        Use Code Connect Mappings
       </label>
 
       {/* Generated File Tree */}

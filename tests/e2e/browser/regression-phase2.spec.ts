@@ -755,3 +755,48 @@ test('BATCH6-CLIPBOARD — Figma HTML/SVG & .craftpad.json Clipboard Paste Recon
   await expect(page.locator('.layer-row', { hasText: 'PastedBadge' })).toBeVisible();
   await expect(page.locator('.layer-row', { hasText: 'PastedCopy' })).toBeVisible();
 });
+
+test('BATCH8-CODECONNECT — Extended Token Types, Aliases, Component Library & Code Connect Mapping', async ({
+  page,
+}) => {
+  await signInBlank(page, 'Batch 8 CodeConnect QA');
+  const sidebar = page.getByRole('complementary', { name: 'Layers and Assets' });
+  const inspector = page.getByRole('complementary', { name: 'Properties Inspector' });
+
+  // 1. Create Extended Variable (spacing) + Alias in Tokens tab
+  await sidebar.getByRole('tab', { name: 'Tokens' }).click();
+  await sidebar.getByLabel('New variable name').fill('space/md');
+  await sidebar.getByLabel('New variable type').selectOption('spacing');
+  await sidebar.getByRole('button', { name: '+ Var' }).click();
+  await expect(sidebar).toContainText('space/md (spacing)');
+
+  await sidebar.getByLabel('New variable name').fill('card-gap');
+  const aliasSelect = sidebar.getByLabel('New variable alias');
+  const firstAliasOpt = await aliasSelect.locator('option').nth(1).getAttribute('value');
+  await aliasSelect.selectOption(firstAliasOpt!);
+  await sidebar.getByRole('button', { name: '+ Var' }).click();
+  await expect(sidebar).toContainText('card-gap (spacing ↪)');
+
+  // 2. Convert Desktop frame child (or frame itself) to Component + connect via Code Connect
+  await sidebar.getByRole('tab', { name: 'Layers' }).click();
+  await page.locator('.layer-row', { hasText: 'Desktop 1440' }).click();
+  await page.getByRole('button', { name: 'Create Component' }).first().click();
+
+  await page.getByRole('button', { name: 'Toggle Dev Mode (Shift+D)' }).click();
+  await expect(inspector.getByLabel('Code Connect Mapping', { exact: true })).toBeVisible();
+  await inspector.getByLabel('Code Component Name').fill('CheckoutShell');
+  await inspector.getByLabel('Code Import Path').fill('@/components/CheckoutShell');
+  await inspector.getByRole('button', { name: 'Save Code Mapping' }).click();
+  await expect(inspector.getByLabel('Code Connect Mapping', { exact: true })).toContainText("import { CheckoutShell } from '@/components/CheckoutShell'");
+
+  // 3. Switch to Code view and confirm connected import & JSX tag
+  await inspector.getByRole('button', { name: 'Code', exact: true }).click();
+  await expect(inspector.getByLabel('Generated Code Output')).toContainText("import { CheckoutShell } from '@/components/CheckoutShell'");
+  await expect(inspector.getByLabel('Generated Code Output')).toContainText('<CheckoutShell');
+
+  // 4. Reload and confirm mapping & extended variables persisted cleanly
+  await page.reload();
+  const savedDoc = await fetchProjectDoc(page);
+  expect(Object.values(savedDoc.codeMappings ?? {})).toHaveLength(1);
+  expect(Object.values(savedDoc.variables ?? {}).some((v) => v.type === 'spacing' && Boolean(v.aliasOfVarId))).toBe(true);
+});

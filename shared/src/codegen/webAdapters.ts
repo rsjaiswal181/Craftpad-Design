@@ -3,6 +3,7 @@ import {
   buildCssTokensContent,
   collectCssRuleMap,
   escapeHtml,
+  resolveNodeCodeMapping,
   toKebabCase,
   toPascalCase,
   type CodegenOptions,
@@ -143,8 +144,58 @@ ${htmlBody}
 </body>
 </html>`;
 
+  const connectedImports = new Map<string, Set<string>>();
+  const renderConnectedJsx = (nodeId: string, indent = 6, useTw = false, isRoot = false): string => {
+    const node = doc.nodes[nodeId];
+    if (!node || !node.visible) return '';
+    const pad = ' '.repeat(indent);
+    if (opts.useProjectMappings && node.componentId) {
+      const resolved = resolveNodeCodeMapping(doc, node, opts.target);
+      if (resolved.warning && !warnings.includes(resolved.warning)) warnings.push(resolved.warning);
+      if (resolved.mapping) {
+        const set = connectedImports.get(resolved.mapping.importPath) ?? new Set<string>();
+        set.add(resolved.mapping.codeName);
+        connectedImports.set(resolved.mapping.importPath, set);
+        const attrPairs = Object.entries(resolved.props).map(([k, v]) =>
+          typeof v === 'boolean' ? (v ? k : `${k}={false}`) : `${k}="${escapeHtml(String(v))}"`,
+        );
+        const propsStr = attrPairs.length > 0 ? ' ' + attrPairs.join(' ') : '';
+        return `${pad}<${resolved.mapping.codeName}${propsStr} />`;
+      }
+    }
+    const tag = semanticTag(node);
+    const clsVal = useTw ? toTailwindClasses(doc, node, isRoot) : (classNames.get(nodeId) ?? 'layer');
+    if (tag === 'img') {
+      const src = node.imageUrl ? escapeHtml(node.imageUrl) : '';
+      return `${pad}<img className="${clsVal}" src="${src}" alt="${escapeHtml(node.name)}" />`;
+    }
+    if (node.type === 'text') {
+      return `${pad}<${tag} className="${clsVal}">${escapeHtml(node.characters ?? '')}</${tag}>`;
+    }
+    const children = (node.children ?? [])
+      .map((cid) => renderConnectedJsx(cid, indent + 2, useTw, false))
+      .filter(Boolean)
+      .join('\n');
+    if (tag === 'button') {
+      const inner = node.characters ? escapeHtml(node.characters) : children || escapeHtml(node.name);
+      return children
+        ? `${pad}<button type="button" className="${clsVal}" aria-label="${escapeHtml(node.name)}">\n${children}\n${pad}</button>`
+        : `${pad}<button type="button" className="${clsVal}" aria-label="${escapeHtml(node.name)}">${inner}</button>`;
+    }
+    if (!children) {
+      return `${pad}<${tag} className="${clsVal}" aria-label="${escapeHtml(node.name)}"></${tag}>`;
+    }
+    return `${pad}<${tag} className="${clsVal}">\n${children}\n${pad}</${tag}>`;
+  };
+
   const compName = toPascalCase(doc.name, 'DesignView');
-  const jsxBody = rootIds.map((rid) => renderHtml(rid, 6, true, opts.target === 'tailwind', true)).join('\n');
+  const jsxBody = rootIds
+    .map((rid) => renderConnectedJsx(rid, 6, opts.target === 'tailwind', true))
+    .join('\n');
+  const connectedImportHeader = [...connectedImports.entries()]
+    .map(([path, names]) => `import { ${[...names].sort().join(', ')} } from '${path}';`)
+    .join('\n');
+  const importBlock = connectedImportHeader ? `${connectedImportHeader}\n` : '';
 
   // Extract standalone component files for any referenced components in scope
   const extraComponentFiles: GeneratedFile[] = [];
@@ -239,7 +290,7 @@ ${htmlBody}
           {
             path: `${compName}.${ext}`,
             language: isTs ? 'tsx' : 'jsx',
-            content: `import './styles.css';\n\nexport function ${compName}() {\n  return (\n    <div className="craftpad-root">\n${jsxBody}\n    </div>\n  );\n}\n\nexport default ${compName};\n`,
+            content: `${importBlock}import './styles.css';\n\nexport function ${compName}() {\n  return (\n    <div className="craftpad-root">\n${jsxBody}\n    </div>\n  );\n}\n\nexport default ${compName};\n`,
           },
           ...extraComponentFiles,
           { path: 'styles.css', language: 'css', content: fullCss + '\n' },
@@ -255,7 +306,7 @@ ${htmlBody}
           {
             path: 'app/page.tsx',
             language: 'tsx',
-            content: `'use client';\nimport './styles.css';\n\nexport default function ${compName}Page() {\n  return (\n    <main className="craftpad-page">\n${jsxBody}\n    </main>\n  );\n}\n`,
+            content: `'use client';\n${importBlock}import './styles.css';\n\nexport default function ${compName}Page() {\n  return (\n    <main className="craftpad-page">\n${jsxBody}\n    </main>\n  );\n}\n`,
           },
           ...extraComponentFiles,
           { path: 'app/styles.css', language: 'css', content: fullCss + '\n' },
@@ -270,7 +321,7 @@ ${htmlBody}
           {
             path: `${compName}.tsx`,
             language: 'tsx',
-            content: `export function ${compName}() {\n  return (\n    <div className="relative flex flex-col">\n${jsxBody}\n    </div>\n  );\n}\n`,
+            content: `${importBlock}export function ${compName}() {\n  return (\n    <div className="relative flex flex-col">\n${jsxBody}\n    </div>\n  );\n}\n`,
           },
           ...extraComponentFiles,
           { path: 'tokens.css', language: 'css', content: tokensCss + '\n' },

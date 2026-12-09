@@ -1,4 +1,5 @@
-import type { DesignDocument, DesignNode, Paint } from '../types.js';
+import type { CodeConnectMapping, DesignDocument, DesignNode, Paint } from '../types.js';
+import { resolveVariableValue } from '../ops.js';
 
 export type CodegenTarget =
   | 'html-css'
@@ -44,6 +45,7 @@ export interface CodegenOptions {
   pageId?: string;
   useTokens?: boolean;
   includeComments?: boolean;
+  useProjectMappings?: boolean;
 }
 
 export interface GeneratedFile {
@@ -138,16 +140,65 @@ export function buildCssTokensContent(doc: DesignDocument): string {
     }
   }
   for (const v of Object.values(doc.variables ?? {})) {
-    const col = doc.variableCollections?.[v.collectionId];
-    const modeId = col?.activeModeId ?? Object.keys(v.valuesByMode)[0];
-    const val = modeId ? v.valuesByMode[modeId] : undefined;
-    if (val !== undefined) {
+    const val = resolveVariableValue(doc, v.id);
+    if (v.aliasOfVarId && doc.variables?.[v.aliasOfVarId]) {
+      lines.push(`  --${toKebabCase(v.name)}: var(--${toKebabCase(doc.variables[v.aliasOfVarId]!.name)});`);
+    } else if (val !== undefined) {
       const cssVal = typeof val === 'number' && !v.name.includes('opacity') ? `${val}px` : String(val);
       lines.push(`  --${toKebabCase(v.name)}: ${cssVal};`);
     }
   }
   lines.push('}');
   return lines.join('\n');
+}
+
+function isCompatibleMappingFramework(mappingFw: CodeConnectMapping['framework'], target: CodegenTarget): boolean {
+  if (mappingFw === target) return true;
+  const reactFamily = new Set(['react', 'react-ts', 'nextjs', 'tailwind']);
+  const rnFamily = new Set(['react-native', 'react-native-ts']);
+  if (reactFamily.has(mappingFw) && reactFamily.has(target)) return true;
+  if (rnFamily.has(mappingFw) && rnFamily.has(target)) return true;
+  return false;
+}
+
+export function resolveNodeCodeMapping(
+  doc: DesignDocument,
+  node: DesignNode,
+  target: CodegenTarget,
+): { mapping?: CodeConnectMapping; props: Record<string, string | boolean>; warning?: string } {
+  if (!node.componentId) return { props: {} };
+  const mappings = Object.values(doc.codeMappings ?? {});
+  const comp = doc.components[node.componentId];
+  const candidate =
+    mappings.find((m) => m.componentId === node.componentId && isCompatibleMappingFramework(m.framework, target)) ??
+    mappings.find((m) => m.componentId === node.componentId);
+  if (!candidate) return { props: {} };
+
+  if (!isCompatibleMappingFramework(candidate.framework, target)) {
+    return {
+      props: {},
+      warning: `Code Connect mapping "${candidate.codeName}" (${candidate.framework}) is not compatible with "${target}"; using generated markup fallback.`,
+    };
+  }
+  if (!candidate.importPath?.trim() || !candidate.codeName?.trim()) {
+    return {
+      props: {},
+      warning: `Broken Code Connect mapping for "${comp?.name ?? node.name}": missing codeName or importPath.`,
+    };
+  }
+
+  const props: Record<string, string | boolean> = {};
+  for (const [vk, vv] of Object.entries(comp?.variantProperties ?? {})) {
+    const mappedVal = candidate.variantMap[vk]?.[vv] ?? vv;
+    const propName = candidate.propMap[vk] ?? toCamelCase(vk, 'variant');
+    props[propName] = mappedVal;
+  }
+  for (const [pid, pval] of Object.entries(node.componentPropValues ?? {})) {
+    const def = comp?.props?.find((p) => p.id === pid);
+    const propName = (def ? candidate.propMap[def.name] : undefined) ?? candidate.propMap[pid] ?? toCamelCase(def?.name ?? pid, 'prop');
+    props[propName] = pval;
+  }
+  return { mapping: candidate, props };
 }
 
 export function collectCssRuleMap(

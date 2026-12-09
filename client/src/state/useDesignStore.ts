@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   applyOperation,
   createId,
+  type CodeConnectMapping,
   type CollaboratorPresence,
   type CollabClientMessage,
   type CollabServerMessage,
@@ -759,9 +760,28 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
   const updateComponentDef = useCallback(
     (
       componentId: string,
-      patch: Partial<Pick<ComponentDef, 'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props'>>,
+      patch: Partial<
+        Pick<
+          ComponentDef,
+          'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props' | 'publishedToLibrary'
+        >
+      >,
     ) => {
       sendOp({ type: 'update_component_def', componentId, patch });
+    },
+    [sendOp],
+  );
+
+  const upsertCodeMapping = useCallback(
+    (mapping: CodeConnectMapping) => {
+      sendOp({ type: 'upsert_code_mapping', mapping });
+    },
+    [sendOp],
+  );
+
+  const deleteCodeMapping = useCallback(
+    (mappingId: string) => {
+      sendOp({ type: 'delete_code_mapping', mappingId });
     },
     [sendOp],
   );
@@ -1339,6 +1359,8 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     deleteVariable,
     bindNodeVariable,
     updateComponentDef,
+    upsertCodeMapping,
+    deleteCodeMapping,
     createComponentVariant,
     setInstanceProp,
     swapInstance,

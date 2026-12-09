@@ -95,7 +95,15 @@ export interface DesignStyle {
   grids?: LayoutGrid[];
 }
 
-export type VariableType = 'color' | 'number' | 'string' | 'boolean';
+export type VariableType =
+  | 'color'
+  | 'number'
+  | 'string'
+  | 'boolean'
+  | 'spacing'
+  | 'radius'
+  | 'shadow'
+  | 'typography';
 export type VariableValue = string | number | boolean;
 
 export interface VariableMode {
@@ -116,6 +124,28 @@ export interface DesignVariable {
   name: string;
   type: VariableType;
   valuesByMode: Record<string, VariableValue>;
+  aliasOfVarId?: string;
+}
+
+export type CodeConnectFramework =
+  | 'react'
+  | 'react-ts'
+  | 'nextjs'
+  | 'react-native'
+  | 'react-native-ts'
+  | 'vue'
+  | 'flutter'
+  | 'swiftui'
+  | 'html-css';
+
+export interface CodeConnectMapping {
+  id: string;
+  componentId: string;
+  codeName: string;
+  importPath: string;
+  framework: CodeConnectFramework;
+  propMap: Record<string, string>;
+  variantMap: Record<string, Record<string, string>>;
 }
 
 export interface ComponentPropDef {
@@ -262,6 +292,7 @@ export interface ComponentDef {
   variantGroup?: string;
   variantProperties?: Record<string, string>;
   props?: ComponentPropDef[];
+  publishedToLibrary?: boolean;
 }
 
 export interface DesignComment {
@@ -320,6 +351,7 @@ export interface DesignDocument {
   styles?: Record<string, DesignStyle>;
   variableCollections?: Record<string, VariableCollection>;
   variables?: Record<string, DesignVariable>;
+  codeMappings?: Record<string, CodeConnectMapping>;
   importReport?: ImportQualityReport;
 }
 
@@ -488,7 +520,20 @@ export type DesignOperation =
   | {
       type: 'update_component_def';
       componentId: string;
-      patch: Partial<Pick<ComponentDef, 'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props'>>;
+      patch: Partial<
+        Pick<
+          ComponentDef,
+          'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props' | 'publishedToLibrary'
+        >
+      >;
+    }
+  | {
+      type: 'upsert_code_mapping';
+      mapping: CodeConnectMapping;
+    }
+  | {
+      type: 'delete_code_mapping';
+      mappingId: string;
     }
   | {
       type: 'set_instance_prop';

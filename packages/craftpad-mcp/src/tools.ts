@@ -598,6 +598,7 @@ export function registerAllTools(server: McpServer, access: McpProjectAccess): v
             scope: nodeId ? 'selection' : 'page',
             selectedIds: nodeId ? [nodeId] : undefined,
             useTokens: includeTokens,
+            useProjectMappings: true,
           });
           return textJson(result);
         } catch (err) {

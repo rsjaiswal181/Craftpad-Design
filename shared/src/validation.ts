@@ -1,4 +1,6 @@
 import type {
+  CodeConnectFramework,
+  CodeConnectMapping,
   ComponentDef,
   ComponentPropDef,
   DesignComment,
@@ -225,21 +227,45 @@ function sanitizeCollection(raw: unknown): VariableCollection | null {
   };
 }
 
+const VALID_VAR_TYPES = new Set<VariableType>([
+  'color',
+  'number',
+  'string',
+  'boolean',
+  'spacing',
+  'radius',
+  'shadow',
+  'typography',
+]);
+
+const VALID_CODE_FRAMEWORKS = new Set<CodeConnectFramework>([
+  'react',
+  'react-ts',
+  'nextjs',
+  'react-native',
+  'react-native-ts',
+  'vue',
+  'flutter',
+  'swiftui',
+  'html-css',
+]);
+
 function sanitizeVariable(raw: unknown): DesignVariable | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const v = stripUnsafeKeys(raw as Record<string, unknown>);
   if (!isSafeIdentifier(v.id) || !isSafeIdentifier(v.collectionId)) return null;
   const varType: VariableType =
-    v.type === 'color' || v.type === 'number' || v.type === 'string' || v.type === 'boolean'
-      ? v.type
+    typeof v.type === 'string' && VALID_VAR_TYPES.has(v.type as VariableType)
+      ? (v.type as VariableType)
       : 'color';
   const valuesByMode: Record<string, VariableValue> = {};
   if (v.valuesByMode && typeof v.valuesByMode === 'object' && !Array.isArray(v.valuesByMode)) {
     for (const [modeId, val] of Object.entries(v.valuesByMode as Record<string, unknown>).slice(0, 8)) {
       if (!isSafeIdentifier(modeId)) continue;
       if (varType === 'color') valuesByMode[modeId] = sanitizeColor(val, '#6366f1');
-      else if (varType === 'number') valuesByMode[modeId] = finiteNumber(val, 0);
-      else if (varType === 'boolean') valuesByMode[modeId] = Boolean(val);
+      else if (varType === 'number' || varType === 'spacing' || varType === 'radius') {
+        valuesByMode[modeId] = finiteNumber(val, 0);
+      } else if (varType === 'boolean') valuesByMode[modeId] = Boolean(val);
       else valuesByMode[modeId] = typeof val === 'string' ? val.slice(0, 500) : String(val ?? '');
     }
   }
@@ -249,6 +275,61 @@ function sanitizeVariable(raw: unknown): DesignVariable | null {
     name: typeof v.name === 'string' && v.name.trim() ? v.name.trim().slice(0, 60) : 'token',
     type: varType,
     valuesByMode,
+    ...(isSafeIdentifier(v.aliasOfVarId) && v.aliasOfVarId !== v.id
+      ? { aliasOfVarId: v.aliasOfVarId }
+      : {}),
+  };
+}
+
+function sanitizeCodeMapping(raw: unknown): CodeConnectMapping | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const m = stripUnsafeKeys(raw as Record<string, unknown>);
+  if (!isSafeIdentifier(m.id) || !isSafeIdentifier(m.componentId)) return null;
+  const codeName =
+    typeof m.codeName === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(m.codeName.trim())
+      ? m.codeName.trim().slice(0, 80)
+      : '';
+  const importPath =
+    typeof m.importPath === 'string' && m.importPath.trim() && !/['"\r\n<>]/.test(m.importPath)
+      ? m.importPath.trim().slice(0, 200)
+      : '';
+  if (!codeName || !importPath) return null;
+  const framework: CodeConnectFramework =
+    typeof m.framework === 'string' && VALID_CODE_FRAMEWORKS.has(m.framework as CodeConnectFramework)
+      ? (m.framework as CodeConnectFramework)
+      : 'react-ts';
+
+  const propMap: Record<string, string> = {};
+  if (m.propMap && typeof m.propMap === 'object' && !Array.isArray(m.propMap)) {
+    for (const [k, v] of Object.entries(m.propMap as Record<string, unknown>).slice(0, 24)) {
+      if (typeof k === 'string' && typeof v === 'string' && k.trim() && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v.trim())) {
+        propMap[k.trim().slice(0, 60)] = v.trim().slice(0, 60);
+      }
+    }
+  }
+
+  const variantMap: Record<string, Record<string, string>> = {};
+  if (m.variantMap && typeof m.variantMap === 'object' && !Array.isArray(m.variantMap)) {
+    for (const [k, row] of Object.entries(m.variantMap as Record<string, unknown>).slice(0, 16)) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+      const outRow: Record<string, string> = {};
+      for (const [vk, vv] of Object.entries(row as Record<string, unknown>).slice(0, 16)) {
+        if (typeof vk === 'string' && typeof vv === 'string' && vk.trim() && vv.trim()) {
+          outRow[vk.trim().slice(0, 40)] = vv.trim().slice(0, 60);
+        }
+      }
+      if (Object.keys(outRow).length > 0) variantMap[k.trim().slice(0, 40)] = outRow;
+    }
+  }
+
+  return {
+    id: m.id,
+    componentId: m.componentId,
+    codeName,
+    importPath,
+    framework,
+    propMap,
+    variantMap,
   };
 }
 
@@ -278,6 +359,7 @@ function sanitizeComponentEntry(key: string, val: unknown): ComponentDef | null 
       : {}),
     ...(variantProperties ? { variantProperties } : {}),
     ...(props ? { props } : {}),
+    ...(comp.publishedToLibrary !== undefined ? { publishedToLibrary: Boolean(comp.publishedToLibrary) } : {}),
   };
 }
 
@@ -887,6 +969,16 @@ export function validateDesignDocument(
     };
   }
 
+  let codeMappings: Record<string, CodeConnectMapping> | undefined;
+  if (src.codeMappings && typeof src.codeMappings === 'object' && !Array.isArray(src.codeMappings)) {
+    const out: Record<string, CodeConnectMapping> = {};
+    for (const [key, val] of Object.entries(src.codeMappings as Record<string, unknown>).slice(0, 300)) {
+      const m = sanitizeCodeMapping(val);
+      if (m && m.id === key) out[key] = m;
+    }
+    codeMappings = out;
+  }
+
   return {
     ok: true,
     document: {
@@ -902,6 +994,7 @@ export function validateDesignDocument(
       ...(styles ? { styles } : {}),
       ...(variableCollections ? { variableCollections } : {}),
       ...(variables ? { variables } : {}),
+      ...(codeMappings ? { codeMappings } : {}),
       ...(importReport ? { importReport } : {}),
     },
   };
@@ -1207,10 +1300,16 @@ export function validateDesignOperation(
         return { ok: false, error: 'Invalid update_component_def payload' };
       }
       const p = src.patch as Record<string, unknown>;
-      const patch: Partial<Pick<ComponentDef, 'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props'>> = {};
+      const patch: Partial<
+        Pick<
+          ComponentDef,
+          'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props' | 'publishedToLibrary'
+        >
+      > = {};
       if (typeof p.name === 'string' && p.name.trim()) patch.name = p.name.trim().slice(0, 80);
       if (typeof p.description === 'string') patch.description = p.description.slice(0, 400);
       if (typeof p.variantGroup === 'string') patch.variantGroup = p.variantGroup.trim().slice(0, 80);
+      if (p.publishedToLibrary !== undefined) patch.publishedToLibrary = Boolean(p.publishedToLibrary);
       const vp = sanitizeVariantProperties(p.variantProperties);
       if (vp) patch.variantProperties = vp;
       const props = sanitizeComponentProps(p.props);
@@ -1245,6 +1344,15 @@ export function validateDesignOperation(
           ...(isSafeIdentifier(src.childSeed) ? { childSeed: src.childSeed } : {}),
         },
       };
+    }
+    case 'upsert_code_mapping': {
+      const mapping = sanitizeCodeMapping(src.mapping);
+      if (!mapping) return { ok: false, error: 'Invalid code mapping' };
+      return { ok: true, op: { type: 'upsert_code_mapping', mapping } };
+    }
+    case 'delete_code_mapping': {
+      if (!isSafeIdentifier(src.mappingId)) return { ok: false, error: 'Invalid mappingId' };
+      return { ok: true, op: { type: 'delete_code_mapping', mappingId: src.mappingId } };
     }
     default:
       return { ok: false, error: 'Unsupported operation type' };

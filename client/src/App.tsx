@@ -530,6 +530,7 @@ export function App() {
             onInstantiateComponent={store.instantiateComponent}
             onCreateComponent={store.createComponentFromSelection}
             onCreateVariant={store.createComponentVariant}
+            onUpdateComponentDef={store.updateComponentDef}
             onReorderLayer={store.reorderLayer}
             onReparentLayer={store.reparentLayer}
             onGroup={store.groupSelected}
@@ -660,6 +661,8 @@ export function App() {
             onCreateStyle={store.createStyleFromNode}
             onBindVariable={store.bindNodeVariable}
             onUpdateComponentDef={store.updateComponentDef}
+            onUpsertCodeMapping={store.upsertCodeMapping}
+            onDeleteCodeMapping={store.deleteCodeMapping}
             onCreateVariant={store.createComponentVariant}
             onSetInstanceProp={store.setInstanceProp}
             onSwapInstance={store.swapInstance}

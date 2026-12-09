@@ -1,6 +1,7 @@
 import type { DesignDocument, DesignNode } from '../types.js';
 import {
   paintToPrimaryHex,
+  resolveNodeCodeMapping,
   toCamelCase,
   toPascalCase,
   type CodegenOptions,
@@ -37,10 +38,24 @@ export function generateMobileCode(
   if (opts.target === 'react-native' || opts.target === 'react-native-ts') {
     const isTs = opts.target === 'react-native-ts';
     const styleDefs: string[] = [];
+    const connectedImports = new Map<string, Set<string>>();
     const renderRn = (nodeId: string, indent = 6): string => {
       const n = doc.nodes[nodeId];
       if (!n || !n.visible) return '';
       const pad = ' '.repeat(indent);
+      if (opts.useProjectMappings && n.componentId) {
+        const resolved = resolveNodeCodeMapping(doc, n, opts.target);
+        if (resolved.warning && !warnings.includes(resolved.warning)) warnings.push(resolved.warning);
+        if (resolved.mapping) {
+          const set = connectedImports.get(resolved.mapping.importPath) ?? new Set<string>();
+          set.add(resolved.mapping.codeName);
+          connectedImports.set(resolved.mapping.importPath, set);
+          const propsStr = Object.entries(resolved.props)
+            .map(([k, v]) => (typeof v === 'boolean' ? (v ? k : `${k}={false}`) : `${k}="${String(v)}"`))
+            .join(' ');
+          return `${pad}<${resolved.mapping.codeName}${propsStr ? ' ' + propsStr : ''} />`;
+        }
+      }
       const sKey = toCamelCase(n.name, 'style') + '_' + toCamelCase(n.id, 'id');
       const fill = n.fills.find((f) => f.visible);
       const stroke = n.strokes.find((s) => s.visible);
@@ -81,13 +96,16 @@ export function generateMobileCode(
         : `${pad}<View style={styles.${sKey}} />`;
     };
     const tree = rootIds.map((rid) => renderRn(rid, 6)).join('\n');
+    const extraImports = [...connectedImports.entries()]
+      .map(([path, names]) => `import { ${[...names].sort().join(', ')} } from '${path}';\n`)
+      .join('');
     return {
       warnings,
       files: [
         {
           path: `${screenName}.${isTs ? 'tsx' : 'jsx'}`,
           language: isTs ? 'tsx' : 'jsx',
-          content: `import { SafeAreaView, StyleSheet, Text, View } from 'react-native';\n\nexport function ${screenName}() {\n  return (\n    <SafeAreaView style={{ flex: 1 }}>\n${tree}\n    </SafeAreaView>\n  );\n}\n\nconst styles = StyleSheet.create({\n${styleDefs.join('\n')}\n});\n`,
+          content: `import { SafeAreaView, StyleSheet, Text, View } from 'react-native';\n${extraImports}\nexport function ${screenName}() {\n  return (\n    <SafeAreaView style={{ flex: 1 }}>\n${tree}\n    </SafeAreaView>\n  );\n}\n\nconst styles = StyleSheet.create({\n${styleDefs.join('\n')}\n});\n`,
         },
       ],
     };

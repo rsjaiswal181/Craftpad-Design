@@ -4,6 +4,7 @@ import {
   createId,
   FRAME_PRESETS,
   type AxisAlign,
+  type CodeConnectMapping,
   type ComponentDef,
   type ConstraintAxis,
   type DesignDocument,
@@ -43,8 +44,15 @@ interface RightInspectorProps {
   onBindVariable?: (nodeId: string, field: keyof VariableBindings, variableId: string | null) => void;
   onUpdateComponentDef?: (
     componentId: string,
-    patch: Partial<Pick<ComponentDef, 'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props'>>,
+    patch: Partial<
+      Pick<
+        ComponentDef,
+        'name' | 'description' | 'variantGroup' | 'variantProperties' | 'props' | 'publishedToLibrary'
+      >
+    >,
   ) => void;
+  onUpsertCodeMapping?: (mapping: CodeConnectMapping) => void;
+  onDeleteCodeMapping?: (mappingId: string) => void;
   onCreateVariant?: (componentId: string, variantName: string) => void;
   onSetInstanceProp?: (nodeId: string, propId: string, value: boolean | string) => void;
   onSwapInstance?: (nodeId: string, targetComponentId: string) => void;
@@ -1831,6 +1839,8 @@ export function RightInspector(props: RightInspectorProps) {
           versionSnapshots={props.versionSnapshots}
           onUpdateNode={onUpdateNode}
           onExportSelection={props.onExportSelection}
+          onUpsertCodeMapping={props.onUpsertCodeMapping}
+          onDeleteCodeMapping={props.onDeleteCodeMapping}
         />
       )}
     </aside>

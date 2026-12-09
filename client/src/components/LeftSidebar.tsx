@@ -26,12 +26,14 @@ import {
 } from 'lucide-react';
 import {
   createId,
+  resolveVariableValue,
   type ComponentDef,
   type DesignDocument,
   type DesignNode,
   type DesignStyle,
   type DesignVariable,
   type StyleKind,
+  type VariableType,
 } from '@craftpad/shared';
 
 interface LeftSidebarProps {
@@ -46,6 +48,10 @@ interface LeftSidebarProps {
   onInstantiateComponent: (componentId: string) => void;
   onCreateComponent: () => void;
   onCreateVariant?: (componentId: string, variantName: string) => void;
+  onUpdateComponentDef?: (
+    componentId: string,
+    patch: Partial<Pick<ComponentDef, 'name' | 'description' | 'publishedToLibrary'>>,
+  ) => void;
   onReorderLayer?: (nodeId: string, dir: 'up' | 'down') => void;
   onReparentLayer?: (nodeId: string, newParentId: string | null, index?: number) => void;
   onGroup?: () => void;
@@ -80,6 +86,8 @@ export function LeftSidebar(props: LeftSidebarProps) {
   const [tab, setTab] = useState<'layers' | 'assets' | 'tokens'>('layers');
   const [layerQuery, setLayerQuery] = useState('');
   const [newVarName, setNewVarName] = useState('primary');
+  const [newVarType, setNewVarType] = useState<VariableType>('color');
+  const [newVarAliasId, setNewVarAliasId] = useState('');
   const [newStyleName, setNewStyleName] = useState('Brand Primary');
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const [dragLayerId, setDragLayerId] = useState<string | null>(null);
@@ -577,9 +585,29 @@ export function LeftSidebar(props: LeftSidebarProps) {
                         {comp.variantGroup
                           ? `Group: ${comp.variantGroup}${comp.variantProperties ? ` (${Object.values(comp.variantProperties).join(', ')})` : ''}`
                           : comp.description ?? 'Reusable Component'}
+                        {' · '}
+                        {Object.values(doc.nodes).filter((n) => n.type === 'instance' && n.componentId === comp.id).length}{' '}
+                        uses
+                        {comp.publishedToLibrary ? ' · Published' : ''}
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 4 }}>
+                      {props.onUpdateComponentDef && (
+                        <button
+                          type="button"
+                          className={comp.publishedToLibrary ? 'primary-btn' : 'icon-btn'}
+                          style={{ paddingInline: 6, fontSize: 10, minBlockSize: 22 }}
+                          title="Publish component to shared library"
+                          aria-label={`Publish ${comp.name}`}
+                          onClick={() =>
+                            props.onUpdateComponentDef?.(comp.id, {
+                              publishedToLibrary: !comp.publishedToLibrary,
+                            })
+                          }
+                        >
+                          {comp.publishedToLibrary ? 'Lib' : 'Pub'}
+                        </button>
+                      )}
                       {props.onCreateVariant && (
                         <button
                           type="button"
@@ -657,43 +685,88 @@ export function LeftSidebar(props: LeftSidebarProps) {
                   ))
                 )}
 
-                <div style={{ display: 'flex', gap: 4 }}>
-                  <input
-                    aria-label="New variable name"
-                    className="field-input"
-                    style={{ fontSize: 11, padding: '4px 6px' }}
-                    value={newVarName}
-                    onChange={(e) => setNewVarName(e.target.value)}
-                    placeholder="Variable name"
-                  />
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
-                    onClick={() => {
-                      const colId = props.onEnsureThemeCollection?.() ?? collections[0]?.id ?? 'col_theme';
-                      const col = doc.variableCollections?.[colId];
-                      const valuesByMode: Record<string, string> = {};
-                      for (const m of col?.modes ?? [{ id: 'mode_light', name: 'Light' }, { id: 'mode_dark', name: 'Dark' }]) {
-                        valuesByMode[m.id] = m.id.includes('dark') ? '#38bdf8' : '#6366f1';
-                      }
-                      props.onUpsertVariable?.({
-                        id: createId('var'),
-                        collectionId: colId,
-                        name: newVarName.trim() || 'accent',
-                        type: 'color',
-                        valuesByMode,
-                      });
-                    }}
-                  >
-                    + Var
-                  </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <input
+                      aria-label="New variable name"
+                      className="field-input"
+                      style={{ fontSize: 11, padding: '4px 6px' }}
+                      value={newVarName}
+                      onChange={(e) => setNewVarName(e.target.value)}
+                      placeholder="Variable name"
+                    />
+                    <select
+                      aria-label="New variable type"
+                      className="field-input"
+                      style={{ fontSize: 11, padding: '4px 4px', maxInlineSize: 88 }}
+                      value={newVarType}
+                      onChange={(e) => setNewVarType(e.target.value as VariableType)}
+                    >
+                      <option value="color">color</option>
+                      <option value="spacing">spacing</option>
+                      <option value="radius">radius</option>
+                      <option value="shadow">shadow</option>
+                      <option value="typography">typography</option>
+                      <option value="number">number</option>
+                      <option value="string">string</option>
+                      <option value="boolean">boolean</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                      onClick={() => {
+                        const colId = props.onEnsureThemeCollection?.() ?? collections[0]?.id ?? 'col_theme';
+                        const col = doc.variableCollections?.[colId];
+                        const valuesByMode: Record<string, string | number | boolean> = {};
+                        for (const m of col?.modes ?? [{ id: 'mode_light', name: 'Light' }, { id: 'mode_dark', name: 'Dark' }]) {
+                          if (newVarType === 'color') {
+                            valuesByMode[m.id] = m.id.includes('dark') ? '#38bdf8' : '#6366f1';
+                          } else if (newVarType === 'spacing' || newVarType === 'radius' || newVarType === 'number') {
+                            valuesByMode[m.id] = newVarType === 'radius' ? 8 : 16;
+                          } else if (newVarType === 'boolean') {
+                            valuesByMode[m.id] = true;
+                          } else if (newVarType === 'shadow') {
+                            valuesByMode[m.id] = '0 8px 24px rgba(15,23,42,0.22)';
+                          } else {
+                            valuesByMode[m.id] = 'Inter, sans-serif';
+                          }
+                        }
+                        props.onUpsertVariable?.({
+                          id: createId('var'),
+                          collectionId: colId,
+                          name: newVarName.trim() || 'token',
+                          type: newVarType,
+                          valuesByMode,
+                          ...(newVarAliasId ? { aliasOfVarId: newVarAliasId } : {}),
+                        });
+                      }}
+                    >
+                      + Var
+                    </button>
+                  </div>
+                  {variables.length > 0 && (
+                    <select
+                      aria-label="New variable alias"
+                      className="field-input"
+                      style={{ fontSize: 10, padding: '3px 6px' }}
+                      value={newVarAliasId}
+                      onChange={(e) => setNewVarAliasId(e.target.value)}
+                    >
+                      <option value="">Direct value (no alias)</option>
+                      {variables.map((ov) => (
+                        <option key={ov.id} value={ov.id}>
+                          Alias → {ov.name} ({ov.type})
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 {variables.map((v) => {
                   const col = doc.variableCollections?.[v.collectionId];
                   const activeMode = col?.activeModeId ?? Object.keys(v.valuesByMode)[0] ?? 'mode_light';
-                  const currentVal = v.valuesByMode[activeMode];
+                  const currentVal = resolveVariableValue(doc, v.id) ?? v.valuesByMode[activeMode];
                   return (
                     <div
                       key={v.id}
@@ -709,7 +782,7 @@ export function LeftSidebar(props: LeftSidebarProps) {
                       }}
                     >
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {v.name}
+                        {v.name} <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>({v.type}{v.aliasOfVarId ? ' ↪' : ''})</span>
                       </span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                         {v.type === 'color' && (
@@ -720,7 +793,24 @@ export function LeftSidebar(props: LeftSidebarProps) {
                             onChange={(e) =>
                               props.onUpsertVariable?.({
                                 ...v,
+                                aliasOfVarId: undefined,
                                 valuesByMode: { ...v.valuesByMode, [activeMode]: e.target.value },
+                              })
+                            }
+                          />
+                        )}
+                        {(v.type === 'spacing' || v.type === 'radius' || v.type === 'number') && (
+                          <input
+                            type="number"
+                            aria-label={`Value for ${v.name}`}
+                            className="field-input"
+                            style={{ inlineSize: 56, padding: '2px 4px', fontSize: 10 }}
+                            value={Number(currentVal ?? 0)}
+                            onChange={(e) =>
+                              props.onUpsertVariable?.({
+                                ...v,
+                                aliasOfVarId: undefined,
+                                valuesByMode: { ...v.valuesByMode, [activeMode]: Number(e.target.value) || 0 },
                               })
                             }
                           />

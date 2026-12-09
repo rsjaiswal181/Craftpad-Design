@@ -1,6 +1,13 @@
-import { useState } from 'react';
-import { Code2, Copy, Eye, Layers, Sparkles } from 'lucide-react';
-import type { DesignDocument, DesignNode } from '@craftpad/shared';
+import { useEffect, useState } from 'react';
+import { Code2, Copy, Eye, Layers, Link2, Sparkles, Trash2 } from 'lucide-react';
+import {
+  createId,
+  toPascalCase,
+  type CodeConnectFramework,
+  type CodeConnectMapping,
+  type DesignDocument,
+  type DesignNode,
+} from '@craftpad/shared';
 import type { VersionSnapshot } from '../state/useDesignStore.js';
 import { exportNodeToCss, exportNodeToSvg } from '../engine/export.js';
 import { CodegenPanel } from './CodegenPanel.js';
@@ -16,6 +23,8 @@ interface DevInspectPanelProps {
   versionSnapshots?: VersionSnapshot[];
   onUpdateNode: (nodeId: string, patch: Partial<DesignNode>, recordHistory?: boolean, coalesceKey?: string) => void;
   onExportSelection?: (nodeId: string, format: 'png' | 'png2x' | 'svg' | 'pdf') => void;
+  onUpsertCodeMapping?: (mapping: CodeConnectMapping) => void;
+  onDeleteCodeMapping?: (mappingId: string) => void;
 }
 
 export function formatCssUnit(pxValue: number, unit: InspectUnit, parentRefPx = 100): string {
@@ -43,6 +52,29 @@ export function DevInspectPanel(props: DevInspectPanelProps) {
   const [playVariantId, setPlayVariantId] = useState<string>(linkedComp?.id ?? '');
   const [playModeId, setPlayModeId] = useState<string>('');
   const [playPropValues, setPlayPropValues] = useState<Record<string, boolean | string>>({});
+
+  // Code Connect mapping editor state for linked component
+  const existingMapping = linkedComp
+    ? Object.values(doc.codeMappings ?? {}).find((m) => m.componentId === linkedComp.id)
+    : undefined;
+  const [ccName, setCcName] = useState(
+    existingMapping?.codeName ?? (linkedComp ? toPascalCase(linkedComp.name, 'Component') : ''),
+  );
+  const [ccImportPath, setCcImportPath] = useState(
+    existingMapping?.importPath ?? '@/components/ui/Component',
+  );
+  const [ccFramework, setCcFramework] = useState<CodeConnectFramework>(
+    existingMapping?.framework ?? 'react-ts',
+  );
+
+  useEffect(() => {
+    if (!linkedComp) return;
+    setCcName(existingMapping?.codeName ?? toPascalCase(linkedComp.name, 'Component'));
+    setCcImportPath(
+      existingMapping?.importPath ?? `@/components/ui/${toPascalCase(linkedComp.name, 'Component')}`,
+    );
+    setCcFramework(existingMapping?.framework ?? 'react-ts');
+  }, [linkedComp?.id, existingMapping?.id, existingMapping?.codeName, existingMapping?.importPath, existingMapping?.framework]);
 
   const parent = node.parentId ? doc.nodes[node.parentId] : null;
   const page = doc.pages.find((p) => p.id === doc.activePageId);
@@ -493,6 +525,88 @@ export function DevInspectPanel(props: DevInspectPanelProps) {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Code Connect Component Mapping */}
+          {linkedComp && (
+            <div className="panel-section" aria-label="Code Connect Mapping">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Link2 size={12} aria-hidden="true" /> Code Connect
+                </h3>
+                {existingMapping && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Remove Code Connect Mapping"
+                    onClick={() => props.onDeleteCodeMapping?.(existingMapping.id)}
+                  >
+                    <Trash2 size={12} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label className="field-label">
+                  Code Component Name
+                  <input
+                    aria-label="Code Component Name"
+                    className="field-input"
+                    value={ccName}
+                    onChange={(e) => setCcName(e.target.value)}
+                  />
+                </label>
+                <label className="field-label">
+                  Import Path
+                  <input
+                    aria-label="Code Import Path"
+                    className="field-input"
+                    value={ccImportPath}
+                    onChange={(e) => setCcImportPath(e.target.value)}
+                  />
+                </label>
+                <label className="field-label">
+                  Mapping Framework
+                  <select
+                    aria-label="Code Connect Framework"
+                    className="field-input"
+                    value={ccFramework}
+                    onChange={(e) => setCcFramework(e.target.value as CodeConnectFramework)}
+                  >
+                    <option value="react-ts">React + TypeScript</option>
+                    <option value="react">React (JSX)</option>
+                    <option value="nextjs">Next.js</option>
+                    <option value="react-native-ts">React Native + TS</option>
+                    <option value="react-native">React Native</option>
+                    <option value="vue">Vue</option>
+                    <option value="flutter">Flutter</option>
+                    <option value="swiftui">SwiftUI</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  disabled={!ccName.trim() || !ccImportPath.trim()}
+                  onClick={() =>
+                    props.onUpsertCodeMapping?.({
+                      id: existingMapping?.id ?? createId('cc'),
+                      componentId: linkedComp.id,
+                      codeName: ccName.trim(),
+                      importPath: ccImportPath.trim(),
+                      framework: ccFramework,
+                      propMap: existingMapping?.propMap ?? {},
+                      variantMap: existingMapping?.variantMap ?? {},
+                    })
+                  }
+                >
+                  Save Code Mapping
+                </button>
+                {existingMapping && (
+                  <div style={{ fontSize: 11, color: '#22c55e' }}>
+                    Connected: <code>{`import { ${existingMapping.codeName} } from '${existingMapping.importPath}'`}</code>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

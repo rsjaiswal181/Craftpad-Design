@@ -18,12 +18,23 @@ function cloneDocShallow(doc: DesignDocument): DesignDocument {
     ...(doc.styles ? { styles: { ...doc.styles } } : {}),
     ...(doc.variableCollections ? { variableCollections: { ...doc.variableCollections } } : {}),
     ...(doc.variables ? { variables: { ...doc.variables } } : {}),
+    ...(doc.codeMappings ? { codeMappings: { ...doc.codeMappings } } : {}),
   };
 }
 
-function resolveVariableValue(doc: DesignDocument, variableId: string): unknown {
+export function resolveVariableValue(
+  doc: DesignDocument,
+  variableId: string,
+  visited: Set<string> = new Set(),
+): unknown {
+  if (visited.has(variableId)) return undefined;
+  visited.add(variableId);
   const variable: DesignVariable | undefined = doc.variables?.[variableId];
   if (!variable) return undefined;
+  if (variable.aliasOfVarId) {
+    const aliased = resolveVariableValue(doc, variable.aliasOfVarId, visited);
+    if (aliased !== undefined) return aliased;
+  }
   const col = doc.variableCollections?.[variable.collectionId];
   const modeId = col?.activeModeId ?? Object.keys(variable.valuesByMode)[0];
   if (!modeId) return undefined;
@@ -862,6 +873,23 @@ export function applyOperation(doc: DesignDocument, op: DesignOperation): Design
         swapped.componentPropValues = structuredClone(inst.componentPropValues);
       }
       next.nodes[inst.id] = applyNodeTokenBindings(next, swapped);
+      return next;
+    }
+
+    case 'upsert_code_mapping': {
+      next.codeMappings = {
+        ...(next.codeMappings ?? {}),
+        [op.mapping.id]: structuredClone(op.mapping),
+      };
+      return next;
+    }
+
+    case 'delete_code_mapping': {
+      if (next.codeMappings?.[op.mappingId]) {
+        const copy = { ...next.codeMappings };
+        delete copy[op.mappingId];
+        next.codeMappings = copy;
+      }
       return next;
     }
 
