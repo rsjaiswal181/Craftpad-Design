@@ -236,6 +236,7 @@ export interface DesignNode {
     | 'completed'
     | 'changes-requested';
   devNote?: string;
+  sourceFigmaId?: string;
 }
 
 export interface DesignGuide {
@@ -275,6 +276,37 @@ export interface DesignComment {
   resolved: boolean;
 }
 
+export interface ImportWarning {
+  code: string;
+  severity: 'info' | 'warning' | 'error';
+  message: string;
+  nodeId?: string;
+  nodeName?: string;
+}
+
+export interface FailedAssetItem {
+  assetId: string;
+  nodeId: string;
+  nodeName: string;
+  reason: string;
+}
+
+export interface ImportQualityReport {
+  source: 'figma-api' | 'figma-plugin' | 'craftpad-json' | 'svg' | 'image' | 'pdf' | 'clipboard';
+  sourceName: string;
+  importedAt: string;
+  pages: number;
+  frames: number;
+  layers: number;
+  components: number;
+  textElements: number;
+  images: number;
+  preservedProperties: number;
+  unsupportedProperties: number;
+  warnings: ImportWarning[];
+  failedAssets: FailedAssetItem[];
+}
+
 export interface DesignDocument {
   id: string;
   name: string;
@@ -288,6 +320,7 @@ export interface DesignDocument {
   styles?: Record<string, DesignStyle>;
   variableCollections?: Record<string, VariableCollection>;
   variables?: Record<string, DesignVariable>;
+  importReport?: ImportQualityReport;
 }
 
 export interface ProjectSummary {

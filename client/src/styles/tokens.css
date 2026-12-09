@@ -483,6 +483,24 @@
     }
   }
 
+  .modal-dialog {
+    padding: 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    background: var(--bg-panel);
+    color: var(--text-primary);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    inline-size: min(92vw, 640px);
+  }
+
+  .modal-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-block-end: 14px;
+  }
+
   .visually-hidden:where(:not(:focus-within, :active)) {
     position: absolute !important;
     clip-path: inset(50%) !important;

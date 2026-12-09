@@ -6,6 +6,8 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import {
   createStarterTemplates,
   isSafeIdentifier,
+  parseCraftpadInterchange,
+  parseSvgToDocument,
   validateDesignDocument,
   type DesignDocument,
 } from '@craftpad/shared';
@@ -17,6 +19,12 @@ import {
   type AuthenticatedUser,
 } from './auth.js';
 import { CollaborationHub } from './collab.js';
+import {
+  FigmaImportError,
+  importFromFigmaApi,
+  retryFigmaAssets,
+  type FetchLike,
+} from './figma.js';
 import { ProjectStore } from './store.js';
 
 export interface CraftPadServerOptions {
@@ -26,6 +34,7 @@ export interface CraftPadServerOptions {
   clientDistDir?: string;
   sessionSecret?: string;
   allowedOrigins?: string[];
+  figmaFetch?: FetchLike;
 }
 
 export interface CraftPadServerInstance {
@@ -271,6 +280,122 @@ export async function startCraftPadServer(
     res.setHeader('Content-Disposition', `attachment; filename="${safeName}.craftpad"`);
     res.setHeader('Content-Type', 'application/json');
     res.send(JSON.stringify(project, null, 2));
+  });
+
+  app.post('/api/import/interchange', requireAuth, async (req, res) => {
+    const body = (req.body ?? {}) as {
+      kind?: string;
+      name?: string;
+      svg?: string;
+      payload?: unknown;
+    };
+    if (body.kind === 'svg' && typeof body.svg === 'string') {
+      if (body.svg.length > 2_000_000) {
+        res.status(400).json({ error: 'SVG payload exceeds 2 MB limit' });
+        return;
+      }
+      const { document, report } = parseSvgToDocument(body.svg, {
+        projectName: body.name,
+        sourceName: body.name,
+      });
+      const check = validateDesignDocument(document);
+      if (!check.ok) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+      const project = await store.createProject({ document: check.document });
+      res.status(201).json({ project, report: project.importReport ?? report });
+      return;
+    }
+
+    const parsed = parseCraftpadInterchange(body.payload ?? body, {
+      projectName: typeof body.name === 'string' ? body.name : undefined,
+    });
+    if (!parsed) {
+      res.status(400).json({ error: 'Unrecognized .craftpad, .craftpad.json, or Figma JSON structure' });
+      return;
+    }
+    const check = validateDesignDocument(parsed.document);
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+    const project = await store.createProject({ document: check.document });
+    res.status(201).json({ project, report: project.importReport ?? parsed.report });
+  });
+
+  app.post('/api/import/figma', requireAuth, async (req, res) => {
+    const body = (req.body ?? {}) as {
+      fileUrlOrKey?: unknown;
+      token?: unknown;
+      depth?: unknown;
+      projectName?: unknown;
+    };
+    if (typeof body.fileUrlOrKey !== 'string' || typeof body.token !== 'string') {
+      res.status(400).json({ error: 'fileUrlOrKey and token are required' });
+      return;
+    }
+    try {
+      const { document, report } = await importFromFigmaApi(
+        {
+          fileUrlOrKey: body.fileUrlOrKey,
+          token: body.token,
+          depth: typeof body.depth === 'number' ? body.depth : undefined,
+          projectName: typeof body.projectName === 'string' ? body.projectName : undefined,
+        },
+        options.figmaFetch ?? fetch,
+      );
+      const check = validateDesignDocument(document);
+      if (!check.ok) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+      const project = await store.createProject({ document: check.document });
+      res.status(201).json({ project, report: project.importReport ?? report });
+    } catch (err) {
+      if (err instanceof FigmaImportError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(502).json({ error: 'Unable to reach Figma API' });
+    }
+  });
+
+  app.post('/api/import/figma/retry-assets', requireAuth, async (req, res) => {
+    const body = (req.body ?? {}) as {
+      projectId?: unknown;
+      fileUrlOrKey?: unknown;
+      token?: unknown;
+    };
+    if (
+      typeof body.projectId !== 'string' ||
+      !isSafeIdentifier(body.projectId) ||
+      typeof body.fileUrlOrKey !== 'string' ||
+      typeof body.token !== 'string'
+    ) {
+      res.status(400).json({ error: 'projectId, fileUrlOrKey, and token are required' });
+      return;
+    }
+    const existing = await store.getProject(body.projectId);
+    if (!existing) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
+    try {
+      const { document, recoveredCount } = await retryFigmaAssets(
+        existing,
+        { fileUrlOrKey: body.fileUrlOrKey, token: body.token },
+        options.figmaFetch ?? fetch,
+      );
+      const saved = await store.saveDocument(document);
+      res.json({ project: saved, recoveredCount, report: saved.importReport });
+    } catch (err) {
+      if (err instanceof FigmaImportError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(502).json({ error: 'Unable to retry Figma assets' });
+    }
   });
 
   if (options.clientDistDir && existsSync(options.clientDistDir)) {

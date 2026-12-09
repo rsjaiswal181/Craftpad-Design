@@ -699,3 +699,40 @@ test('BATCH4-CODEGEN — Multi-Target Design-to-Code Generator, Framework Switch
   const zipBytes = await readFile((await zipDl.path())!);
   expect(zipBytes.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
 });
+
+test('BATCH5-IMPORT — SVG & .craftpad.json Figma Migration, Editable Layers & Import Quality Report', async ({
+  page,
+}) => {
+  await page.goto(baseUrl);
+  await page.getByLabel('Display Name').fill('Batch 5 Migrator');
+  await page.getByRole('button', { name: /Enter Design Studio/i }).click();
+  await expect(page.getByRole('heading', { name: 'Start from a Template' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Import Figma / SVG' }).click();
+  const importDialog = page.getByRole('dialog', { name: 'Import from Figma & Design Files' });
+  await expect(importDialog).toBeVisible();
+
+  // Switch to JSON / SVG / Image tab and paste SVG with editable rect, path, and text
+  await importDialog.getByRole('button', { name: 'JSON / SVG / Image' }).click();
+  await importDialog
+    .getByLabel('Paste SVG or Interchange JSON')
+    .fill(
+      '<svg viewBox="0 0 360 200"><rect id="Card" x="16" y="16" width="320" height="160" rx="14" fill="#6366f1"/><path id="Curve" d="M 24 140 C 80 90 160 170 240 120" stroke="#ffffff" stroke-width="3" fill="none"/><text id="Headline" x="32" y="56" font-size="22" fill="#ffffff">Migrated Design</text></svg>',
+    );
+  await importDialog.getByRole('button', { name: 'Parse & Import' }).click();
+
+  const reportBox = importDialog.getByLabel('Import Quality Report');
+  await expect(reportBox).toBeVisible();
+  await expect(reportBox).toContainText('svg');
+  await expect(reportBox).toContainText('Text: 1');
+
+  await reportBox.getByRole('button', { name: 'Open Imported Design' }).click();
+  await expect(page.locator('header.topbar')).toBeVisible();
+  await expect(page.locator('canvas.design-canvas')).toBeVisible();
+  await expect(page.locator('.layer-row', { hasText: 'Headline' })).toBeVisible();
+  await expect(page.locator('.layer-row', { hasText: 'Curve' })).toBeVisible();
+
+  // Reload to prove persisted editable document survives browser refresh
+  await page.reload();
+  await expect(page.locator('.layer-row', { hasText: 'Headline' })).toBeVisible();
+});

@@ -9,6 +9,7 @@ import type {
   DesignPage,
   DesignStyle,
   DesignVariable,
+  ImportQualityReport,
   LayoutGrid,
   NodeType,
   Paint,
@@ -634,6 +635,9 @@ export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
   if (typeof src.devNote === 'string') {
     patch.devNote = src.devNote.slice(0, 500);
   }
+  if (typeof src.sourceFigmaId === 'string' && /^[a-zA-Z0-9_:.-]{1,100}$/.test(src.sourceFigmaId)) {
+    patch.sourceFigmaId = src.sourceFigmaId;
+  }
   return patch;
 }
 
@@ -718,6 +722,7 @@ function validateNode(raw: unknown): DesignNode | null {
       : {}),
     ...(patch.devStatus ? { devStatus: patch.devStatus } : {}),
     ...(patch.devNote !== undefined && patch.devNote !== '' ? { devNote: patch.devNote } : {}),
+    ...(patch.sourceFigmaId ? { sourceFigmaId: patch.sourceFigmaId } : {}),
     ...(patch.interactions ? { interactions: patch.interactions } : {}),
   };
 }
@@ -829,6 +834,59 @@ export function validateDesignDocument(
     variables = out;
   }
 
+  let importReport: ImportQualityReport | undefined;
+  if (src.importReport && typeof src.importReport === 'object' && !Array.isArray(src.importReport)) {
+    const r = src.importReport as Record<string, unknown>;
+    const allowedSources = new Set([
+      'figma-api',
+      'figma-plugin',
+      'craftpad-json',
+      'svg',
+      'image',
+      'pdf',
+      'clipboard',
+    ]);
+    importReport = {
+      source: allowedSources.has(String(r.source))
+        ? (r.source as ImportQualityReport['source'])
+        : 'craftpad-json',
+      sourceName: typeof r.sourceName === 'string' ? r.sourceName.slice(0, 140) : 'Imported Design',
+      importedAt: typeof r.importedAt === 'string' ? r.importedAt : new Date().toISOString(),
+      pages: Math.max(0, Math.round(finiteNumber(r.pages, pages.length))),
+      frames: Math.max(0, Math.round(finiteNumber(r.frames, 0))),
+      layers: Math.max(0, Math.round(finiteNumber(r.layers, 0))),
+      components: Math.max(0, Math.round(finiteNumber(r.components, 0))),
+      textElements: Math.max(0, Math.round(finiteNumber(r.textElements, 0))),
+      images: Math.max(0, Math.round(finiteNumber(r.images, 0))),
+      preservedProperties: Math.max(0, Math.round(finiteNumber(r.preservedProperties, 0))),
+      unsupportedProperties: Math.max(0, Math.round(finiteNumber(r.unsupportedProperties, 0))),
+      warnings: Array.isArray(r.warnings)
+        ? r.warnings
+            .slice(0, 200)
+            .filter((w): w is Record<string, unknown> => Boolean(w && typeof w === 'object'))
+            .map((w) => ({
+              code: typeof w.code === 'string' ? w.code.slice(0, 48) : 'WARNING',
+              severity:
+                w.severity === 'info' || w.severity === 'error' ? w.severity : ('warning' as const),
+              message: typeof w.message === 'string' ? w.message.slice(0, 300) : 'Conversion note',
+              ...(isSafeIdentifier(w.nodeId) ? { nodeId: w.nodeId } : {}),
+              ...(typeof w.nodeName === 'string' ? { nodeName: w.nodeName.slice(0, 80) } : {}),
+            }))
+        : [],
+      failedAssets: Array.isArray(r.failedAssets)
+        ? r.failedAssets
+            .slice(0, 100)
+            .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
+            .map((a) => ({
+              assetId: typeof a.assetId === 'string' ? a.assetId.slice(0, 100) : 'asset',
+              nodeId: isSafeIdentifier(a.nodeId) ? a.nodeId : 'unknown',
+              nodeName: typeof a.nodeName === 'string' ? a.nodeName.slice(0, 80) : 'Asset',
+              reason: typeof a.reason === 'string' ? a.reason.slice(0, 240) : 'Asset unavailable',
+            }))
+        : [],
+    };
+  }
+
   return {
     ok: true,
     document: {
@@ -844,6 +902,7 @@ export function validateDesignDocument(
       ...(styles ? { styles } : {}),
       ...(variableCollections ? { variableCollections } : {}),
       ...(variables ? { variables } : {}),
+      ...(importReport ? { importReport } : {}),
     },
   };
 }

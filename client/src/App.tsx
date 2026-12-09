@@ -3,6 +3,7 @@ import { createId, type DesignDocument } from '@craftpad/shared';
 import { apiFetch, clearCsrfToken, setCsrfToken } from './api.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { DesignCanvas } from './components/DesignCanvas.js';
+import { ImportModal } from './components/ImportModal.js';
 import { LeftSidebar } from './components/LeftSidebar.js';
 import { LoginScreen, type UserSession } from './components/LoginScreen.js';
 import { PrototypePlayer } from './components/PrototypePlayer.js';
@@ -32,6 +33,7 @@ export function App() {
   const [collabOpen, setCollabOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [versionLabel, setVersionLabel] = useState('');
   const [leftWidth, setLeftWidth] = useState(256);
   const [rightWidth, setRightWidth] = useState(296);
@@ -332,6 +334,7 @@ export function App() {
       run: store.createComponentFromSelection,
     },
     { id: 'checkpoint', label: 'Save Version Checkpoint', run: () => setVersionsOpen(true) },
+    { id: 'import-figma', label: 'Import from Figma / SVG / JSON', run: () => setImportOpen(true) },
     {
       id: 'theme',
       label: `Switch to ${store.theme === 'dark' ? 'Light' : 'Dark'} Mode`,
@@ -822,6 +825,12 @@ export function App() {
           </div>
         </div>
       </dialog>
+      <ImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        existingReport={activeDoc.importReport ?? null}
+        onImportedProject={(proj) => openProject(proj.id)}
+      />
     </div>
   );
 }

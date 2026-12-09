@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { FolderOpen, LogOut, Plus, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { validateDesignDocument, type DesignDocument, type ProjectSummary } from '@craftpad/shared';
 import { apiFetch } from '../api.js';
+import { ImportModal } from './ImportModal.js';
 import type { UserSession } from './LoginScreen.js';
 
 interface TemplateInfo {
@@ -33,6 +34,7 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
   const [newName, setNewName] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [importOpen, setImportOpen] = useState(false);
   const [importError, setImportError] = useState('');
 
   const loadWorkspace = async () => {
@@ -192,6 +194,13 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
               }}
             />
           </label>
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => setImportOpen(true)}
+          >
+            <Upload size={14} aria-hidden="true" /> Import Figma / SVG
+          </button>
           <button
             type="button"
             className="primary-btn"
@@ -368,6 +377,11 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
           })()
         )}
       </section>
+      <ImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImportedProject={(proj) => onOpenProject(proj.id)}
+      />
     </main>
   );
 }
