@@ -96,10 +96,22 @@ export function escapeHtml(str: string): string {
     .replaceAll('"', '&quot;');
 }
 
+function applyColorOpacity(color: string, opacity: number): string {
+  if (opacity >= 0.999) return color;
+  const clean = color.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(clean)) {
+    const r = parseInt(clean.slice(1, 3), 16);
+    const g = parseInt(clean.slice(3, 5), 16);
+    const b = parseInt(clean.slice(5, 7), 16);
+    return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, opacity))})`;
+  }
+  return color;
+}
+
 export function paintToCssBackground(paint: Paint | undefined): string | null {
   if (!paint || !paint.visible) return null;
-  if (paint.type === 'solid') return paint.color;
-  return `linear-gradient(${paint.angle}deg, ${paint.startColor}, ${paint.endColor})`;
+  if (paint.type === 'solid') return applyColorOpacity(paint.color, paint.opacity);
+  return `linear-gradient(${paint.angle}deg, ${applyColorOpacity(paint.startColor, paint.opacity)}, ${applyColorOpacity(paint.endColor, paint.opacity)})`;
 }
 
 export function paintToPrimaryHex(paint: Paint | undefined, fallback = '#6366f1'): string {
@@ -207,7 +219,9 @@ export function collectCssRuleMap(
   opts: CodegenOptions,
   isRootLevel: boolean,
 ): Record<string, string> {
-  const decls: Record<string, string> = {};
+  const decls: Record<string, string> = {
+    'box-sizing': 'border-box',
+  };
   const parent = node.parentId ? doc.nodes[node.parentId] : null;
   const parentIsAutoLayout = Boolean(parent?.layoutMode && parent.layoutMode !== 'none');
 
@@ -272,6 +286,8 @@ export function collectCssRuleMap(
   const activeStroke = node.strokes.find((s) => s.visible);
   if (activeStroke) {
     decls.border = `${activeStroke.width}px ${activeStroke.dash?.length ? 'dashed' : 'solid'} ${activeStroke.color}`;
+  } else if (node.interactions && node.interactions.length > 0) {
+    decls.border = 'none';
   }
 
   const activeShadow = node.effects.find((e) => e.visible);
@@ -290,7 +306,22 @@ export function collectCssRuleMap(
     if (node.textDecoration && node.textDecoration !== 'none') {
       decls['text-decoration'] = node.textDecoration;
     }
+    decls['white-space'] = 'pre-wrap';
     decls.margin = '0';
+  } else if (node.characters) {
+    decls['font-family'] = node.fontFamily ?? 'Inter, system-ui, sans-serif';
+    decls['font-size'] = `${node.fontSize ?? 15}px`;
+    decls['font-weight'] = String(node.fontWeight ?? 600);
+    decls.color = '#ffffff';
+    if (!node.layoutMode || node.layoutMode === 'none') {
+      decls.display = 'flex';
+      decls['align-items'] = 'center';
+      decls['justify-content'] = 'center';
+    }
+  }
+  if (node.interactions && node.interactions.length > 0) {
+    decls.cursor = 'pointer';
+    if (!node.layoutMode || node.layoutMode === 'none') decls.padding = '0';
   }
 
   if (node.layoutMode && node.layoutMode !== 'none') {

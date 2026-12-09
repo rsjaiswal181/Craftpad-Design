@@ -91,4 +91,21 @@ describe('craftPadDesign Multi-Target Design-to-Code Engine', () => {
     expect(zip.subarray(0, 4)).toEqual(new Uint8Array([0x50, 0x4b, 0x03, 0x04]));
     expect(zip.length).toBeGreaterThan(90);
   });
+
+  it('preserves border-box frame sizing, translucent fill opacity, and borderless CTA button styles', () => {
+    const landing = createStarterTemplates().find((t) => t.templateId === 'saas-landing')!;
+    const doc = landing.create('proj_fidelity_test');
+    const heroId = doc.pages[0].rootIds[0];
+    const htmlRes = generateDesignCode(doc, {
+      target: 'html-css',
+      scope: 'frame',
+      selectedIds: [heroId],
+      useTokens: true,
+    });
+    const css = htmlRes.files.find((f) => f.path === 'styles.css')?.content ?? '';
+    expect(css).toContain('box-sizing: border-box;');
+    expect(css).toContain('rgba(79, 70, 229, 0.28)');
+    expect(css).toContain('border: none;');
+    expect(css).toContain('color: #ffffff;');
+  });
 });

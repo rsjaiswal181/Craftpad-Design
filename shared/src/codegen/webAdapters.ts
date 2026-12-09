@@ -112,7 +112,7 @@ export function generateWebCode(
         .map((cid) => renderHtml(cid, indent + 2, jsx, useTw, false))
         .filter(Boolean)
         .join('\n');
-      const inner = node.characters ? escapeHtml(node.characters) : childrenStr || escapeHtml(node.name);
+      const inner = node.characters ? escapeHtml(node.characters) : childrenStr;
       return childrenStr
         ? `${pad}<button type="button" ${clsAttr}="${clsVal}" aria-label="${escapeHtml(node.name)}">\n${childrenStr}\n${pad}</button>`
         : `${pad}<button type="button" ${clsAttr}="${clsVal}" aria-label="${escapeHtml(node.name)}">${inner}</button>`;
@@ -177,7 +177,7 @@ ${htmlBody}
       .filter(Boolean)
       .join('\n');
     if (tag === 'button') {
-      const inner = node.characters ? escapeHtml(node.characters) : children || escapeHtml(node.name);
+      const inner = node.characters ? escapeHtml(node.characters) : children;
       return children
         ? `${pad}<button type="button" className="${clsVal}" aria-label="${escapeHtml(node.name)}">\n${children}\n${pad}</button>`
         : `${pad}<button type="button" className="${clsVal}" aria-label="${escapeHtml(node.name)}">${inner}</button>`;

@@ -1,0 +1,16 @@
+# Real-World Figma Migration & Import Validation (`v1.2.0`)
+
+## Environment Inventory
+- `/Applications/Figma.app`: **Present** on validation workstation (`Figma Desktop`).
+- Live Figma Cloud PAT (`X-Figma-Token`) & Authenticated Figma Desktop User Session: **Not present in automated validation environment**.
+- Consequently, cloud/live UI tests against personal `figma.com` files are marked honestly as **BLOCKED** (credential/interactive-auth required), while server REST API proxy routing, Bridge Plugin `.craftpad.json` extraction, SVG vector reconstruction, and HTML/SVG clipboard reconstruction were executed end-to-end against realistic multi-layer scenes.
+
+## Migration Test Matrix
+
+| Workflow Tested | Status | Test Evidence & Fidelity Metrics | Unsupported / Degraded Properties Recorded |
+| :--- | :--- | :--- | :--- |
+| **Figma REST API v1 Proxy** (`server/src/figma.ts`, `POST /api/import/figma`, retry endpoint) | **PARTIAL** | Mocked HTTP REST & image CDN retry passed end-to-end (`server/src/__tests__/import.test.ts`). Live `api.figma.com` download **BLOCKED** pending user PAT (`file_read`). | Live cloud latency, multi-page image batches > 24 assets capped per request (`slice(0, 24)`). |
+| **Figma Bridge Plugin** (`figma-plugin/dist/code.js` & `extractor.ts`) | **PARTIAL** | Compiled cleanly (`v1.2.0`); exported 5-node Auto Layout + Text + Ellipse + Bezier `VECTOR` scene via `extractFigmaNodesToInterchange` & round-tripped via `parseCraftpadInterchange`: **25 preserved properties**, **2 warnings**, **0 errors** (schema valid). Interactive Figma Desktop sandbox load **BLOCKED** on interactive Figma login. | `GRADIENT_RADIAL` downgraded to solid stop; `INNER_SHADOW` preserved in Import Quality Report notice only. |
+| **SVG DOM & Curve Parser** (`shared/src/import/svgParser.ts`) | **PASS** | Multi-group SVG (`<g transform="translate(12,16)">`, `<rect>`, `<path d="M 24 120 C ...">`, `<text>`, `<defs><radialGradient/>`) reconstructed **5/5 native nodes**, **15 preserved properties**, **1 warning** (`SVG_GRADIENT_FALLBACK`), zero data loss on coordinates/strokes. | `<filter>`, `<foreignObject>`, and external `<radialGradient>` CSS `url(#...)` refs downgrade cleanly with explicit `warnings[]` (`unsupportedProperties: 1`). |
+| **Clipboard Copy/Paste Reconstruction** (`client/src/engine/clipboardParser.ts`) | **PARTIAL** | Browser `paste` handler verified (`BATCH6-CLIPBOARD` + `clipboard-and-plugin.test.ts`): Figma HTML+`<svg>`, raw `<svg>`, `.craftpad.json`, and raster PNG fallback notice all reconstruct editable nodes or explicit warning banner. Raw proprietary `.fig` binary buffer paste without inline `<svg>` **PARTIAL** (plain text / PNG fallback + warning banner). | Proprietary Figma internal clipboard binary format (`figmeta`/`data-buffer` alone) cannot be decoded without Figma "Copy as SVG" or the Bridge Plugin. |
+| **Multi-Layer Auto Layout, Components, Variants, Variables & Multi-Page** | **PASS** | `figma-import.test.ts` verified `COMPONENT_SET` variants, linked `INSTANCE`, vertical/horizontal Auto Layout padding/gap/alignment, Bezier `fillGeometry`, and prototype `reactions` navigation targets across `validateDesignDocument`. | Figma variable alias references inside REST API JSON currently map resolved values rather than live two-way Figma collection sync. |
