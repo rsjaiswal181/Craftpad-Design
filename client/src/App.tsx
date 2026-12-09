@@ -167,7 +167,7 @@ export function App() {
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (const rid of page?.rootIds ?? []) {
-      const box = getAbsoluteBounds(store.doc.nodes, rid);
+      const box = getAbsoluteBounds(store.doc.nodes, rid, true);
       if (!box) continue;
       minX = Math.min(minX, box.x);
       minY = Math.min(minY, box.y);
@@ -425,6 +425,8 @@ export function App() {
             store.updateSelection([frameId]);
             store.zoomToFit();
           }}
+          onRenamePage={store.renamePage}
+          onDeletePage={store.deletePage}
           onUpdateNode={store.updateNode}
           onInstantiateComponent={store.instantiateComponent}
           onCreateComponent={store.createComponentFromSelection}
@@ -443,6 +445,7 @@ export function App() {
           theme={store.theme}
           showGrid={store.showGrid}
           showRulers={store.showRulers}
+          snapToGrid={store.snapToGrid}
           editingPathNodeId={store.editingPathNodeId}
           setEditingPathNodeId={store.setEditingPathNodeId}
           onAddGuide={store.addPageGuide}

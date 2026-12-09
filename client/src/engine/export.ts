@@ -59,7 +59,7 @@ export function exportPageToSvg(doc: DesignDocument, pageId: string): string {
   let maxY = -Infinity;
 
   for (const id of page.rootIds) {
-    const box = getAbsoluteBounds(doc.nodes, id);
+    const box = getAbsoluteBounds(doc.nodes, id, true);
     if (!box) continue;
     minX = Math.min(minX, box.x);
     minY = Math.min(minY, box.y);

@@ -15,6 +15,7 @@ import {
   Search,
   Square,
   Star,
+  Trash2,
   Triangle,
   Type,
   Unlock,
@@ -27,6 +28,8 @@ interface LeftSidebarProps {
   onSelect: (ids: string[]) => void;
   onSelectPage: (pageId: string) => void;
   onAddPage: (name: string) => void;
+  onRenamePage?: (pageId: string, name: string) => void;
+  onDeletePage?: (pageId: string) => void;
   onUpdateNode: (nodeId: string, patch: Partial<DesignNode>) => void;
   onInstantiateComponent: (componentId: string) => void;
   onCreateComponent: () => void;
@@ -54,6 +57,8 @@ export function LeftSidebar(props: LeftSidebarProps) {
   const [layerQuery, setLayerQuery] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [renamingPageId, setRenamingPageId] = useState<string | null>(null);
+  const [pageDraft, setPageDraft] = useState('');
   const activePage = doc.pages.find((p) => p.id === doc.activePageId) ?? doc.pages[0];
   const components = Object.values(doc.components);
   const normalizedQuery = layerQuery.trim().toLowerCase();
@@ -210,19 +215,71 @@ export function LeftSidebar(props: LeftSidebarProps) {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {doc.pages.map((page) => (
-            <button
+            <div
               key={page.id}
-              type="button"
-              className={`menu-item ${page.id === doc.activePageId ? 'selected' : ''}`}
               style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
                 background: page.id === doc.activePageId ? 'var(--bg-active)' : undefined,
-                fontWeight: page.id === doc.activePageId ? 600 : 400,
+                borderRadius: 6,
+                paddingInlineEnd: 4,
               }}
-              onClick={() => props.onSelectPage(page.id)}
             >
-              <span>{page.name}</span>
-              <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{page.rootIds.length}</span>
-            </button>
+              {renamingPageId === page.id ? (
+                <input
+                  autoFocus
+                  aria-label={`Rename page ${page.name}`}
+                  className="field-input"
+                  style={{ flex: 1, fontSize: 12, padding: '4px 6px' }}
+                  value={pageDraft}
+                  onChange={(e) => setPageDraft(e.target.value)}
+                  onBlur={() => {
+                    if (pageDraft.trim()) props.onRenamePage?.(page.id, pageDraft.trim());
+                    setRenamingPageId(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      if (pageDraft.trim()) props.onRenamePage?.(page.id, pageDraft.trim());
+                      setRenamingPageId(null);
+                    } else if (e.key === 'Escape') {
+                      setRenamingPageId(null);
+                    }
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className={`menu-item ${page.id === doc.activePageId ? 'selected' : ''}`}
+                  style={{
+                    flex: 1,
+                    background: 'transparent',
+                    fontWeight: page.id === doc.activePageId ? 600 : 400,
+                  }}
+                  onClick={() => props.onSelectPage(page.id)}
+                  onDoubleClick={() => {
+                    if (props.onRenamePage) {
+                      setRenamingPageId(page.id);
+                      setPageDraft(page.name);
+                    }
+                  }}
+                >
+                  <span>{page.name}</span>
+                  <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{page.rootIds.length}</span>
+                </button>
+              )}
+              {doc.pages.length > 1 && props.onDeletePage && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ minInlineSize: 22, minBlockSize: 22, paddingInline: 2 }}
+                  aria-label={`Delete ${page.name}`}
+                  onClick={() => props.onDeletePage?.(page.id)}
+                >
+                  <Trash2 size={11} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           ))}
         </div>
       </div>

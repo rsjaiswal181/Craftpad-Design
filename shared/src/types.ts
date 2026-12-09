@@ -239,6 +239,10 @@ export type DesignOperation =
       name: string;
     }
   | {
+      type: 'delete_page';
+      pageId: string;
+    }
+  | {
       type: 'set_page_guides';
       pageId: string;
       guides: DesignGuide[];

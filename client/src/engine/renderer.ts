@@ -8,6 +8,7 @@ import type {
 import {
   getAbsoluteBounds,
   getHandlePositions,
+  getRotationHandlePosition,
   type SnapGuide,
   type WorldBox,
 } from './geometry.js';
@@ -489,6 +490,17 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
       for (const pt of Object.values(handles)) {
         ctx.fillRect(pt.x - size / 2, pt.y - size / 2, size, size);
         ctx.strokeRect(pt.x - size / 2, pt.y - size / 2, size, size);
+      }
+      if (!node.locked) {
+        const rot = getRotationHandlePosition(sb, zoom);
+        ctx.beginPath();
+        ctx.moveTo(sb.x + sb.width / 2, sb.y);
+        ctx.lineTo(rot.x, rot.y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(rot.x, rot.y, 4.5 / zoom, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
     }
   }

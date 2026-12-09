@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyOperation, createEmptyDocument } from '@craftpad/shared';
 import {
   computeAutoLayoutPatches,
+  computeResizeSnap,
   computeSnapGuides,
   getAbsoluteBounds,
   hitTestPage,
@@ -136,5 +137,59 @@ describe('craftPadDesign canvas engine', () => {
     const page2 = next.pages.find((p) => p.id === 'page_2');
     expect(page2?.rootIds).toEqual(['frame_p2']);
     expect(next.nodes['frame_p2']?.width).toBe(1440);
+
+    // Deleting Page 2 removes its nodes & switches active page back cleanly
+    const deleted = applyOperation({ ...next, activePageId: 'page_2' }, {
+      type: 'delete_page',
+      pageId: 'page_2',
+    });
+    expect(deleted.pages).toHaveLength(1);
+    expect(deleted.activePageId).toBe('page_1');
+    expect(deleted.nodes['frame_p2']).toBeUndefined();
+  });
+
+  it('computes rotated AABB bounds, rotated hit-testing, and resize-handle snapping', () => {
+    let doc = createEmptyDocument('doc_rot', 'RotTest');
+    doc = applyOperation(doc, {
+      type: 'add_node',
+      pageId: doc.activePageId,
+      node: {
+        id: 'rot_rect',
+        type: 'rect',
+        name: 'Rotated',
+        parentId: null,
+        x: 100,
+        y: 100,
+        width: 200,
+        height: 40,
+        rotation: 90,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [{ type: 'solid', color: '#6366f1', opacity: 1, visible: true }],
+        strokes: [],
+        effects: [],
+      },
+    });
+    // 200x40 centered at (200, 120) rotated 90deg -> visual AABB is 40x200 at (180, 20)
+    const rotBounds = getAbsoluteBounds(doc.nodes, 'rot_rect', true)!;
+    expect(Math.round(rotBounds.x)).toBe(180);
+    expect(Math.round(rotBounds.y)).toBe(20);
+    expect(Math.round(rotBounds.width)).toBe(40);
+    expect(Math.round(rotBounds.height)).toBe(200);
+
+    // Hit inside rotated top extension (200, 30) hits rot_rect; unrotated wing (130, 120) misses rot_rect & hits frame_main!
+    expect(hitTestPage(doc, doc.activePageId, 200, 30)).toBe('rot_rect');
+    expect(hitTestPage(doc, doc.activePageId, 130, 120)).toBe('frame_main');
+    expect(hitTestPage(doc, doc.activePageId, 110, 120)).toBeNull();
+
+    const snappedResize = computeResizeSnap(
+      { x: 100, y: 100, width: 196, height: 80 },
+      'e',
+      [{ x: 300, y: 220, width: 100, height: 50 }],
+      6,
+    );
+    expect(snappedResize.box.width).toBe(200);
+    expect(snappedResize.guides[0]?.position).toBe(300);
   });
 });

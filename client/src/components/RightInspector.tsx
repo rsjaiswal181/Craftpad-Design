@@ -21,7 +21,7 @@ interface RightInspectorProps {
   setMode: (m: InspectorMode) => void;
   editingPathNodeId?: string | null;
   setEditingPathNodeId?: (id: string | null) => void;
-  onUpdateNode: (nodeId: string, patch: Partial<DesignNode>) => void;
+  onUpdateNode: (nodeId: string, patch: Partial<DesignNode>, recordHistory?: boolean, coalesceKey?: string) => void;
   onDeleteSelected: () => void;
   onDuplicateSelected: () => void;
   onCreateComponent: () => void;
@@ -250,7 +250,7 @@ export function RightInspector(props: RightInspectorProps) {
                 id="node-name"
                 className="field-input"
                 value={node.name}
-                onChange={(e) => onUpdateNode(node.id, { name: e.target.value })}
+                onChange={(e) => onUpdateNode(node.id, { name: e.target.value }, true, 'name')}
                 style={{ fontWeight: 600 }}
               />
               {node.type === 'instance' && props.onDetachInstance ? (
@@ -677,7 +677,7 @@ export function RightInspector(props: RightInspectorProps) {
                   className="field-input"
                   rows={3}
                   value={node.characters ?? ''}
-                  onChange={(e) => onUpdateNode(node.id, { characters: e.target.value })}
+                  onChange={(e) => onUpdateNode(node.id, { characters: e.target.value }, true, 'chars')}
                 />
               </label>
               <label className="field-label">

@@ -192,6 +192,30 @@ export function applyOperation(doc: DesignDocument, op: DesignOperation): Design
       return next;
     }
 
+    case 'delete_page': {
+      if (next.pages.length <= 1) return next;
+      const target = next.pages.find((p) => p.id === op.pageId);
+      if (!target) return next;
+      const toDelete = new Set<string>();
+      for (const rid of target.rootIds) {
+        collectSubtreeIds(next.nodes, rid, toDelete);
+      }
+      next.pages = next.pages.filter((p) => p.id !== op.pageId);
+      if (next.activePageId === op.pageId) {
+        next.activePageId = next.pages[0].id;
+      }
+      for (const id of toDelete) {
+        delete next.nodes[id];
+      }
+      for (const [cid, comp] of Object.entries(next.components)) {
+        if (comp.pageId === op.pageId || toDelete.has(comp.masterNodeId)) {
+          delete next.components[cid];
+        }
+      }
+      next.comments = next.comments.filter((c) => c.pageId !== op.pageId);
+      return next;
+    }
+
     case 'set_page_guides': {
       next.pages = next.pages.map((p) =>
         p.id === op.pageId ? { ...p, guides: structuredClone(op.guides) } : p,

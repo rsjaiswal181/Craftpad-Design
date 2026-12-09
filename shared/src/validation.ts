@@ -560,6 +560,12 @@ export function validateDesignOperation(
       }
       return { ok: true, op: { type: 'rename_page', pageId: src.pageId, name: src.name.slice(0, 80) } };
     }
+    case 'delete_page': {
+      if (!isSafeIdentifier(src.pageId)) {
+        return { ok: false, error: 'Invalid delete_page' };
+      }
+      return { ok: true, op: { type: 'delete_page', pageId: src.pageId } };
+    }
     case 'set_page_guides': {
       if (!isSafeIdentifier(src.pageId)) {
         return { ok: false, error: 'Invalid set_page_guides pageId' };

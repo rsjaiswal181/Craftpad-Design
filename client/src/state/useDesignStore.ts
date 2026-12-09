@@ -62,6 +62,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
   });
   const [showGrid, setShowGrid] = useState(true);
   const [showRulers, setShowRulers] = useState(false);
+  const [snapToGrid, setSnapToGrid] = useState(false);
   const [editingPathNodeId, setEditingPathNodeId] = useState<string | null>(null);
   const [peers, setPeers] = useState<CollaboratorPresence[]>([]);
   const [wsStatus, setWsStatus] = useState<'disconnected' | 'connecting' | 'connected'>(
@@ -87,6 +88,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
   const docRef = useRef<DesignDocument | null>(null);
   const pendingOpIdsRef = useRef<Set<string>>(new Set());
   const offlineQueueRef = useRef<Array<{ opId: string; baseVersion: number; op: DesignOperation }>>([]);
+  const lastUndoMetaRef = useRef<{ nodeId: string; key: string; ts: number } | null>(null);
   const viewportSizeRef = useRef<{ width: number; height: number }>({ width: 960, height: 720 });
   const reconnectAttemptRef = useRef(0);
 
@@ -230,15 +232,28 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
   }, [projectId, authenticated, userProfile.color, userProfile.name, syncHistoryFlags]);
 
   const sendOp = useCallback(
-    (op: DesignOperation, recordHistory = true) => {
+    (op: DesignOperation, recordHistory = true, coalesceMeta?: { nodeId: string; key: string }) => {
       const current = docRef.current;
       if (!current) return;
 
       if (recordHistory) {
-        undoStackRef.current.push(current);
-        if (undoStackRef.current.length > 80) undoStackRef.current.shift();
+        const now = Date.now();
+        const prevMeta = lastUndoMetaRef.current;
+        const canCoalesce =
+          Boolean(coalesceMeta && prevMeta) &&
+          coalesceMeta!.nodeId === prevMeta!.nodeId &&
+          coalesceMeta!.key === prevMeta!.key &&
+          now - prevMeta!.ts < 450 &&
+          undoStackRef.current.length > 0;
+        if (!canCoalesce) {
+          undoStackRef.current.push(current);
+          if (undoStackRef.current.length > 80) undoStackRef.current.shift();
+        }
+        lastUndoMetaRef.current = coalesceMeta ? { ...coalesceMeta, ts: now } : null;
         redoStackRef.current = [];
         syncHistoryFlags();
+      } else if (!coalesceMeta) {
+        lastUndoMetaRef.current = null;
       }
 
       const next = applyOperation(current, op);
@@ -348,7 +363,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
   }, [syncHistoryFlags, syncReplacedDocument]);
 
   const updateNode = useCallback(
-    (nodeId: string, patch: Partial<DesignNode>, recordHistory = true) => {
+    (nodeId: string, patch: Partial<DesignNode>, recordHistory = true, coalesceKey?: string) => {
       const current = docRef.current;
       if (!current) return;
       const existing = current.nodes[nodeId];
@@ -377,7 +392,11 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
         effectivePatch = { ...patch, overriddenFields: [...overridden] };
       }
 
-      sendOp({ type: 'update_node', nodeId, patch: effectivePatch }, recordHistory);
+      sendOp(
+        { type: 'update_node', nodeId, patch: effectivePatch },
+        recordHistory,
+        coalesceKey ? { nodeId, key: coalesceKey } : undefined,
+      );
 
       // Find owning master component (either root component node or any descendant inside a master)
       let masterComponentId: string | undefined =
@@ -696,6 +715,23 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     [sendOp],
   );
 
+  const renamePage = useCallback(
+    (pageId: string, name: string) => {
+      sendOp({ type: 'rename_page', pageId, name });
+    },
+    [sendOp],
+  );
+
+  const deletePage = useCallback(
+    (pageId: string) => {
+      const current = docRef.current;
+      if (!current || current.pages.length <= 1) return;
+      sendOp({ type: 'delete_page', pageId });
+      updateSelection([]);
+    },
+    [sendOp, updateSelection],
+  );
+
   const alignSelected = useCallback(
     (mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => {
       const current = docRef.current;
@@ -874,7 +910,7 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (const id of nodeIds) {
-      const box = getAbsoluteBounds(current.nodes, id);
+      const box = getAbsoluteBounds(current.nodes, id, true);
       if (!box) continue;
       minX = Math.min(minX, box.x);
       minY = Math.min(minY, box.y);
@@ -958,6 +994,8 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     setShowGrid,
     showRulers,
     setShowRulers,
+    snapToGrid,
+    setSnapToGrid,
     editingPathNodeId,
     setEditingPathNodeId,
     peers,
@@ -985,6 +1023,8 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     applyBooleanOp,
     addPageGuide,
     removePageGuide,
+    renamePage,
+    deletePage,
     alignSelected,
     distributeSelected,
     copySelected,

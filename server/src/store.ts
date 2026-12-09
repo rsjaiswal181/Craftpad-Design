@@ -150,7 +150,7 @@ export class ProjectStore {
       throw new Error('Invalid project identifier');
     }
     const normalized: DesignDocument = {
-      ...structuredClone(doc),
+      ...doc,
       updatedAt: new Date().toISOString(),
     };
     this.cache.set(normalized.id, normalized);
@@ -174,7 +174,7 @@ export class ProjectStore {
       }, 150);
       this.flushTimers.set(normalized.id, timer);
     }
-    return structuredClone(normalized);
+    return normalized;
   }
 
   async flushAll(): Promise<void> {
@@ -199,9 +199,7 @@ export class ProjectStore {
     const current = this.cache.get(projectId);
     if (!current) return null;
     const next = applyOperation(current, op);
-    this.cache.set(projectId, next);
-    await this.persistDocument(next, false);
-    return structuredClone(next);
+    return this.persistDocument(next, false);
   }
 
   async deleteProject(id: string): Promise<boolean> {

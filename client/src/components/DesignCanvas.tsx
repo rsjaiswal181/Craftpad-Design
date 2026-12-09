@@ -9,10 +9,12 @@ import {
   type PathPoint,
 } from '@craftpad/shared';
 import {
+  computeResizeSnap,
   computeSnapGuides,
   getAbsoluteBounds,
   hitTestPage,
   hitTestResizeHandle,
+  hitTestRotationHandle,
   screenToWorld,
   type HandleName,
   type SnapGuide,
@@ -31,6 +33,7 @@ interface DesignCanvasProps {
   theme?: 'dark' | 'light';
   showGrid?: boolean;
   showRulers?: boolean;
+  snapToGrid?: boolean;
   editingPathNodeId?: string | null;
   setEditingPathNodeId?: (id: string | null) => void;
   onAddGuide?: (orientation: 'horizontal' | 'vertical', position: number) => void;
@@ -62,6 +65,12 @@ type InteractionState =
       startWx: number;
       startWy: number;
       origins: Record<string, { x: number; y: number; abs: WorldBox }>;
+    }
+  | {
+      kind: 'rotating';
+      nodeId: string;
+      cx: number;
+      cy: number;
     }
   | {
       kind: 'resizing';
@@ -97,6 +106,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
     theme,
     showGrid,
     showRulers,
+    snapToGrid,
     editingPathNodeId,
     setEditingPathNodeId,
     onAddGuide,
@@ -274,6 +284,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
     theme,
     showGrid,
     showRulers,
+    snapToGrid,
     editingPathNodeId,
     snapGuides,
     marqueeBox,
@@ -524,11 +535,22 @@ export function DesignCanvas(props: DesignCanvasProps) {
       setEditingPathNodeId?.(null);
     }
 
-    // Select tool: check resize handles on single selected node
+    // Select tool: check rotation handle & resize handles on single selected node
     if (selectedIds.length === 1) {
       const target = doc.nodes[selectedIds[0]];
       const abs = getAbsoluteBounds(doc.nodes, selectedIds[0]);
       if (target && abs && !target.locked) {
+        if (hitTestRotationHandle(abs, wx, wy, zoom)) {
+          dragStartDocRef.current = doc;
+          didTransformRef.current = false;
+          interactionRef.current = {
+            kind: 'rotating',
+            nodeId: target.id,
+            cx: abs.x + abs.width / 2,
+            cy: abs.y + abs.height / 2,
+          };
+          return;
+        }
         const handle = hitTestResizeHandle(abs, wx, wy, zoom);
         if (handle) {
           dragStartDocRef.current = doc;
@@ -683,6 +705,10 @@ export function DesignCanvas(props: DesignCanvasProps) {
       }
 
       didTransformRef.current = true;
+      if (snapToGrid && entries.length === 1 && !snapGuides.length) {
+        dx = Math.round((entries[0][1].abs.x + dx) / 8) * 8 - entries[0][1].abs.x;
+        dy = Math.round((entries[0][1].abs.y + dy) / 8) * 8 - entries[0][1].abs.y;
+      }
       onSendOp(
         {
           type: 'batch_update_nodes',
@@ -696,6 +722,14 @@ export function DesignCanvas(props: DesignCanvasProps) {
         },
         false,
       );
+      return;
+    }
+
+    if (state.kind === 'rotating') {
+      didTransformRef.current = true;
+      let deg = Math.round((Math.atan2(wy - state.cy, wx - state.cx) * 180) / Math.PI + 90);
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      onUpdateNode(state.nodeId, { rotation: ((deg % 360) + 360) % 360 }, false);
       return;
     }
 
@@ -718,6 +752,36 @@ export function DesignCanvas(props: DesignCanvasProps) {
         y = o.y + (o.height - nextH);
         height = nextH;
       }
+
+      const targetNode = doc.nodes[state.nodeId];
+      const parentAbs = targetNode?.parentId ? getAbsoluteBounds(doc.nodes, targetNode.parentId) : null;
+      const ox = parentAbs ? parentAbs.x : 0;
+      const oy = parentAbs ? parentAbs.y : 0;
+      const page = doc.pages.find((p) => p.id === doc.activePageId);
+      const siblingIds =
+        targetNode?.parentId && doc.nodes[targetNode.parentId]?.children
+          ? doc.nodes[targetNode.parentId].children!
+          : page?.rootIds ?? [];
+      const siblings = siblingIds
+        .filter((id) => id !== state.nodeId)
+        .map((id) => getAbsoluteBounds(doc.nodes, id))
+        .filter((b): b is WorldBox => Boolean(b));
+      const snapped = computeResizeSnap(
+        { x: ox + x, y: oy + y, width, height },
+        state.handle,
+        siblings,
+        6 / zoom,
+        page?.guides ?? [],
+      );
+      x = snapped.box.x - ox;
+      y = snapped.box.y - oy;
+      width = snapped.box.width;
+      height = snapped.box.height;
+      if (snapToGrid && snapped.guides.length === 0) {
+        if (state.handle.includes('e')) width = Math.max(8, Math.round(width / 8) * 8);
+        if (state.handle.includes('s')) height = Math.max(8, Math.round(height / 8) * 8);
+      }
+      setSnapGuides(snapped.guides);
 
       onUpdateNode(
         state.nodeId,
@@ -807,7 +871,10 @@ export function DesignCanvas(props: DesignCanvasProps) {
     setSnapGuides([]);
 
     if (
-      (state.kind === 'moving' || state.kind === 'resizing' || state.kind === 'edit_vertex') &&
+      (state.kind === 'moving' ||
+        state.kind === 'resizing' ||
+        state.kind === 'rotating' ||
+        state.kind === 'edit_vertex') &&
       didTransformRef.current &&
       dragStartDocRef.current
     ) {
@@ -880,7 +947,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
       const page = doc.pages.find((p) => p.id === doc.activePageId);
       const matched: string[] = [];
       for (const rid of page?.rootIds ?? []) {
-        const abs = getAbsoluteBounds(doc.nodes, rid);
+        const abs = getAbsoluteBounds(doc.nodes, rid, true);
         if (
           abs &&
           abs.x < marqueeBox.x + marqueeBox.width &&

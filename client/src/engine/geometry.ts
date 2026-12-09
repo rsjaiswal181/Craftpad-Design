@@ -16,9 +16,29 @@ export interface SnapGuide {
   end: number;
 }
 
+export function getRotatedAABB(box: WorldBox, rotationDeg: number): WorldBox {
+  if (!rotationDeg) return box;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const rad = (rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const hw = box.width / 2;
+  const hh = box.height / 2;
+  const rx = Math.abs(hw * cos) + Math.abs(hh * sin);
+  const ry = Math.abs(hw * sin) + Math.abs(hh * cos);
+  return {
+    x: cx - rx,
+    y: cy - ry,
+    width: rx * 2,
+    height: ry * 2,
+  };
+}
+
 export function getAbsoluteBounds(
   nodes: Record<string, DesignNode>,
   nodeId: string,
+  includeRotation = false,
 ): WorldBox | null {
   const node = nodes[nodeId];
   if (!node) return null;
@@ -33,7 +53,8 @@ export function getAbsoluteBounds(
     y += parent.y;
     parentId = parent.parentId;
   }
-  return { x, y, width: node.width, height: node.height };
+  const box = { x, y, width: node.width, height: node.height };
+  return includeRotation && node.rotation ? getRotatedAABB(box, node.rotation) : box;
 }
 
 export function screenToWorld(
@@ -76,9 +97,23 @@ export function hitTestPage(
     const absX = offsetX + node.x;
     const absY = offsetY + node.y;
 
+    let testX = wx;
+    let testY = wy;
+    if (node.rotation) {
+      const cx = absX + node.width / 2;
+      const cy = absY + node.height / 2;
+      const rad = (-node.rotation * Math.PI) / 180;
+      const dx = wx - cx;
+      const dy = wy - cy;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      testX = cx + dx * cos - dy * sin;
+      testY = cy + dx * sin + dy * cos;
+    }
+
     if (node.children && node.children.length > 0) {
       const insideFrame =
-        wx >= absX && wx <= absX + node.width && wy >= absY && wy <= absY + node.height;
+        testX >= absX && testX <= absX + node.width && testY >= absY && testY <= absY + node.height;
       if (!node.clipsContent || insideFrame) {
         for (let i = node.children.length - 1; i >= 0; i--) {
           const hit = checkNode(node.children[i], absX, absY);
@@ -90,7 +125,14 @@ export function hitTestPage(
     if (node.locked) return null;
 
     if (node.type === 'line' || node.type === 'arrow') {
-      const dist = pointToSegmentDistance(wx, wy, absX, absY, absX + node.width, absY + node.height);
+      const dist = pointToSegmentDistance(
+        testX,
+        testY,
+        absX,
+        absY,
+        absX + node.width,
+        absY + node.height,
+      );
       return dist <= 8 ? node.id : null;
     }
 
@@ -129,11 +171,13 @@ export function hitTestPage(
                 3 * mt * mt * t * c1y +
                 3 * mt * t * t * c2y +
                 t * t * t * endY;
-              if (pointToSegmentDistance(wx, wy, prevX, prevY, cx, cy) <= 8) return node.id;
+              if (pointToSegmentDistance(testX, testY, prevX, prevY, cx, cy) <= 8) return node.id;
               prevX = cx;
               prevY = cy;
             }
-          } else if (pointToSegmentDistance(wx, wy, absX + a.x, absY + a.y, absX + b.x, absY + b.y) <= 8) {
+          } else if (
+            pointToSegmentDistance(testX, testY, absX + a.x, absY + a.y, absX + b.x, absY + b.y) <= 8
+          ) {
             return node.id;
           }
         }
@@ -146,7 +190,7 @@ export function hitTestPage(
             const yi = absY + pts[i].y;
             const xj = absX + pts[j].x;
             const yj = absY + pts[j].y;
-            if (yi > wy !== yj > wy && wx < ((xj - xi) * (wy - yi)) / (yj - yi + 1e-12) + xi) {
+            if (yi > testY !== yj > testY && testX < ((xj - xi) * (testY - yi)) / (yj - yi + 1e-12) + xi) {
               inside = !inside;
             }
           }
@@ -155,7 +199,7 @@ export function hitTestPage(
       }
     }
 
-    if (wx >= absX && wx <= absX + node.width && wy >= absY && wy <= absY + node.height) {
+    if (testX >= absX && testX <= absX + node.width && testY >= absY && testY <= absY + node.height) {
       return node.id;
     }
 
@@ -200,6 +244,109 @@ export function getHandlePositions(box: WorldBox): Record<HandleName, { x: numbe
     sw: { x: box.x, y: b },
     w: { x: box.x, y: cy },
   };
+}
+
+export function getRotationHandlePosition(box: WorldBox, zoom: number): { x: number; y: number } {
+  return {
+    x: box.x + box.width / 2,
+    y: box.y - 18 / zoom,
+  };
+}
+
+export function hitTestRotationHandle(
+  box: WorldBox,
+  wx: number,
+  wy: number,
+  zoom: number,
+): boolean {
+  const knob = getRotationHandlePosition(box, zoom);
+  return Math.hypot(wx - knob.x, wy - knob.y) <= 8 / zoom;
+}
+
+export function computeResizeSnap(
+  box: WorldBox,
+  handle: HandleName,
+  siblings: WorldBox[],
+  tolerance = 6,
+  customGuides: DesignGuide[] = [],
+): { box: WorldBox; guides: SnapGuide[] } {
+  const targetX = [
+    ...siblings.flatMap((s) => [s.x, s.x + s.width / 2, s.x + s.width]),
+    ...customGuides.filter((g) => g.orientation === 'vertical').map((g) => g.position),
+  ];
+  const targetY = [
+    ...siblings.flatMap((s) => [s.y, s.y + s.height / 2, s.y + s.height]),
+    ...customGuides.filter((g) => g.orientation === 'horizontal').map((g) => g.position),
+  ];
+  let { x, y, width, height } = box;
+  const guides: SnapGuide[] = [];
+
+  if (handle.includes('e')) {
+    const right = x + width;
+    let best = tolerance + 1;
+    let matched: number | null = null;
+    for (const tx of targetX) {
+      const d = Math.abs(tx - right);
+      if (d < best) {
+        best = d;
+        matched = tx;
+      }
+    }
+    if (matched !== null && matched - x >= 8) {
+      width = matched - x;
+      guides.push({ orientation: 'vertical', position: matched, start: y - 40, end: y + height + 40 });
+    }
+  }
+  if (handle.includes('w')) {
+    let best = tolerance + 1;
+    let matched: number | null = null;
+    for (const tx of targetX) {
+      const d = Math.abs(tx - x);
+      if (d < best) {
+        best = d;
+        matched = tx;
+      }
+    }
+    if (matched !== null && x + width - matched >= 8) {
+      width = x + width - matched;
+      x = matched;
+      guides.push({ orientation: 'vertical', position: matched, start: y - 40, end: y + height + 40 });
+    }
+  }
+  if (handle.includes('s')) {
+    const bottom = y + height;
+    let best = tolerance + 1;
+    let matched: number | null = null;
+    for (const ty of targetY) {
+      const d = Math.abs(ty - bottom);
+      if (d < best) {
+        best = d;
+        matched = ty;
+      }
+    }
+    if (matched !== null && matched - y >= 8) {
+      height = matched - y;
+      guides.push({ orientation: 'horizontal', position: matched, start: x - 40, end: x + width + 40 });
+    }
+  }
+  if (handle.includes('n')) {
+    let best = tolerance + 1;
+    let matched: number | null = null;
+    for (const ty of targetY) {
+      const d = Math.abs(ty - y);
+      if (d < best) {
+        best = d;
+        matched = ty;
+      }
+    }
+    if (matched !== null && y + height - matched >= 8) {
+      height = y + height - matched;
+      y = matched;
+      guides.push({ orientation: 'horizontal', position: matched, start: x - 40, end: x + width + 40 });
+    }
+  }
+
+  return { box: { x, y, width, height }, guides };
 }
 
 export function hitTestResizeHandle(
