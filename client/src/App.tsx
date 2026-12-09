@@ -31,9 +31,11 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [collabOpen, setCollabOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [versionLabel, setVersionLabel] = useState('');
   const collabDialogRef = useRef<HTMLDialogElement>(null);
   const versionsDialogRef = useRef<HTMLDialogElement>(null);
+  const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
 
   const store = useDesignStore(projectId, Boolean(userSession));
 
@@ -159,6 +161,13 @@ export function App() {
     if (versionsOpen && !dialog.open) dialog.showModal();
     else if (!versionsOpen && dialog.open) dialog.close();
   }, [versionsOpen]);
+
+  useEffect(() => {
+    const dialog = shortcutsDialogRef.current;
+    if (!dialog) return;
+    if (shortcutsOpen && !dialog.open) dialog.showModal();
+    else if (!shortcutsOpen && dialog.open) dialog.close();
+  }, [shortcutsOpen]);
 
   const renderNodesToOffscreenCanvas = (targetIds?: string[], scaleMult = 1): HTMLCanvasElement | null => {
     if (!store.doc) return null;
@@ -326,6 +335,7 @@ export function App() {
     },
     { id: 'export-png', label: 'Export Canvas as PNG', run: handleExportPng },
     { id: 'export-pdf', label: 'Export Page as PDF', run: handleExportPdf },
+    { id: 'shortcuts', label: 'View Keyboard Shortcuts', shortcut: '?', run: () => setShortcutsOpen(true) },
   ];
 
   const handleUploadImage = (dataUrl: string, width: number, height: number, name: string) => {
@@ -548,7 +558,15 @@ export function App() {
           {store.selectedIds.length} selected
         </span>
         <span>
-          Sync: {store.wsStatus === 'connected' ? 'Live WebSocket' : store.wsStatus === 'connecting' ? 'Reconnecting…' : 'Offline (HTTP fallback)'} · v{activeDoc.version}
+          Sync: {store.wsStatus === 'connected' ? 'Live WebSocket' : store.wsStatus === 'connecting' ? 'Reconnecting…' : 'Offline (HTTP fallback)'} · v{activeDoc.version} ·{' '}
+          <button
+            type="button"
+            className="secondary-btn"
+            style={{ fontSize: 10, padding: '1px 6px', marginLeft: 4 }}
+            onClick={() => setShortcutsOpen(true)}
+          >
+            Shortcuts (?)
+          </button>
         </span>
       </footer>
 
@@ -678,6 +696,42 @@ export function App() {
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button type="button" className="secondary-btn" onClick={() => setCollabOpen(false)}>
               Done
+            </button>
+          </div>
+        </div>
+      </dialog>
+
+      <dialog
+        ref={shortcutsDialogRef}
+        aria-labelledby="shortcuts-title"
+        onClose={() => setShortcutsOpen(false)}
+        style={{ inlineSize: 480 }}
+      >
+        <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <h1 id="shortcuts-title" style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
+            Keyboard Shortcuts
+          </h1>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12 }}>
+            <div><strong>V</strong> — Select Tool</div>
+            <div><strong>F</strong> — Frame Tool</div>
+            <div><strong>R</strong> — Rectangle</div>
+            <div><strong>O</strong> — Ellipse</div>
+            <div><strong>L</strong> — Line Tool</div>
+            <div><strong>P</strong> — Pen Tool</div>
+            <div><strong>T</strong> — Text Tool</div>
+            <div><strong>H / Space</strong> — Pan Canvas</div>
+            <div><strong>⌘/Ctrl+Z</strong> — Undo</div>
+            <div><strong>⌘/Ctrl+⇧+Z</strong> — Redo</div>
+            <div><strong>⌘/Ctrl+D</strong> — Duplicate</div>
+            <div><strong>⌘/Ctrl+G</strong> — Group / Ungroup</div>
+            <div><strong>⌘/Ctrl+C / V</strong> — Copy / Paste</div>
+            <div><strong>⌘/Ctrl+K</strong> — Command Palette</div>
+            <div><strong>Shift+1 / 2</strong> — Fit Canvas / Selection</div>
+            <div><strong>Delete / Backspace</strong> — Delete Layer</div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="button" className="secondary-btn" onClick={() => setShortcutsOpen(false)}>
+              Close
             </button>
           </div>
         </div>

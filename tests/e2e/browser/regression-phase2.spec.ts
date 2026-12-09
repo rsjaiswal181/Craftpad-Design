@@ -545,3 +545,29 @@ test('P4-HANDOFF-01 — Developer Handoff Inspect Mode: Annotations, Spacing, CS
   expect(cta.devStatus).toBe('ready');
   expect(cta.devNote).toBe('Button height fixed 50px');
 });
+
+test('UX-01 — Workspace Search Filter, Design System Starter Template & In-App Keyboard Shortcuts Modal', async ({
+  page,
+}) => {
+  await page.goto(baseUrl);
+  await page.getByLabel('Display Name').fill('UX Reviewer');
+  await page.getByRole('button', { name: /Enter Design Studio/i }).click();
+  await expect(page.getByRole('heading', { name: 'Start from a Template' })).toBeVisible();
+
+  // Launch Design System Starter template
+  await page.getByRole('button', { name: /Design System Starter/i }).click();
+  await expect(page.locator('#doc-name-input')).toHaveValue('CraftPad Design System v1.1');
+
+  // Open Keyboard Shortcuts dialog from footer button
+  await page.getByRole('button', { name: 'Shortcuts (?)' }).click();
+  await expect(page.getByRole('heading', { name: 'Keyboard Shortcuts' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  // Return to Workspace Hub and filter recent projects by search input
+  await page.getByRole('button', { name: 'craftPadDesign Dashboard' }).click();
+  const searchBox = page.getByLabel('Search recent projects');
+  await searchBox.fill('Design System v1.1');
+  await expect(page.getByText('CraftPad Design System v1.1')).toBeVisible();
+  await searchBox.fill('NonExistentQuery999');
+  await expect(page.getByText(/No projects matching "NonExistentQuery999"/)).toBeVisible();
+});

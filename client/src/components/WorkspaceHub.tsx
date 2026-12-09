@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FolderOpen, LogOut, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+import { FolderOpen, LogOut, Plus, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { validateDesignDocument, type DesignDocument, type ProjectSummary } from '@craftpad/shared';
 import { apiFetch } from '../api.js';
 import type { UserSession } from './LoginScreen.js';
@@ -31,6 +31,7 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const [newName, setNewName] = useState('');
+  const [projectSearch, setProjectSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [importError, setImportError] = useState('');
 
@@ -275,46 +276,96 @@ export function WorkspaceHub({ user, onSwitchAccount, onOpenProject }: Workspace
       </section>
 
       <section aria-labelledby="recent-heading">
-        <h2 id="recent-heading" style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 700 }}>
-          Collaborative Design Projects
-        </h2>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            marginBlockEnd: 12,
+          }}
+        >
+          <h2 id="recent-heading" style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+            Collaborative Design Projects
+          </h2>
+          <div style={{ position: 'relative', maxInlineSize: 240, width: '100%' }}>
+            <Search
+              size={13}
+              aria-hidden="true"
+              style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-muted)' }}
+            />
+            <input
+              aria-label="Search recent projects"
+              className="field-input"
+              style={{ paddingInlineStart: 30 }}
+              placeholder="Search projects…"
+              value={projectSearch}
+              onChange={(e) => setProjectSearch(e.target.value)}
+            />
+          </div>
+        </div>
         {loading ? (
           <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>Loading workspace…</p>
         ) : (
-          <div className="card-grid">
-            {projects.map((p) => (
-              <div key={p.id} className="project-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 700 }}>{p.name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                      {p.pageCount} page(s) · {p.nodeCount} layers
+          (() => {
+            const visibleProjects = projects.filter((p) =>
+              p.name.toLowerCase().includes(projectSearch.trim().toLowerCase()),
+            );
+            if (visibleProjects.length === 0) {
+              return (
+                <div
+                  style={{
+                    border: '1px dashed var(--border-subtle)',
+                    borderRadius: 12,
+                    padding: 28,
+                    textAlign: 'center',
+                    color: 'var(--text-secondary)',
+                    fontSize: 13,
+                  }}
+                >
+                  {projects.length === 0
+                    ? 'No design files yet. Start with a template above, click "New Design File", or import a .craftpad project.'
+                    : `No projects matching "${projectSearch}".`}
+                </div>
+              );
+            }
+            return (
+              <div className="card-grid">
+                {visibleProjects.map((p) => (
+                  <div key={p.id} className="project-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
+                      <div>
+                        <div style={{ fontSize: 14, fontWeight: 700 }}>{p.name}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                          {p.pageCount} page(s) · {p.nodeCount} layers
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Delete ${p.name}`}
+                        onClick={() => handleDelete(p.id)}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto' }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        Updated {new Date(p.updatedAt).toLocaleTimeString()}
+                      </span>
+                      <button
+                        type="button"
+                        className="primary-btn"
+                        onClick={() => onOpenProject(p.id)}
+                      >
+                        Open Studio
+                      </button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label={`Delete ${p.name}`}
-                    onClick={() => handleDelete(p.id)}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                  </button>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto' }}>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    Updated {new Date(p.updatedAt).toLocaleTimeString()}
-                  </span>
-                  <button
-                    type="button"
-                    className="primary-btn"
-                    onClick={() => onOpenProject(p.id)}
-                  >
-                    Open Studio
-                  </button>
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
+            );
+          })()
         )}
       </section>
     </main>

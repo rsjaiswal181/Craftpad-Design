@@ -183,7 +183,7 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
 
   it('exports gradients, ellipses, paths, lines & flex CSS tokens accurately', () => {
     const templates = createStarterTemplates();
-    expect(templates.length).toBe(3);
+    expect(templates.length).toBe(4);
     const studioDoc = templates[0].create('proj_studio');
 
     // Also add vector path & line onto active page
@@ -1084,5 +1084,20 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
       expect(checked.document.nodes['card_btn'].devStatus).toBe('ready');
       expect(checked.document.nodes['card_btn'].devNote).toBe('Primary button focus ring 2px');
     }
+  });
+
+  it('validates all 4 starter templates including Design System Starter and v1.0.x migration compatibility', () => {
+    const templates = createStarterTemplates();
+    expect(templates.map((t) => t.templateId)).toContain('design-system-starter');
+    for (const tpl of templates) {
+      const generated = tpl.create(`proj_${tpl.templateId}`);
+      const validated = validateDesignDocument(JSON.parse(JSON.stringify(generated)));
+      expect(validated.ok).toBe(true);
+    }
+
+    const ds = templates.find((t) => t.templateId === 'design-system-starter')!.create('proj_ds');
+    expect(Object.keys(ds.styles ?? {}).length).toBeGreaterThanOrEqual(2);
+    expect(Object.keys(ds.variableCollections ?? {})).toHaveLength(1);
+    expect(Object.keys(ds.components)).toHaveLength(2);
   });
 });
