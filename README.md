@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="docs/assets/logo-horizontal.png" alt="craftPadDesign Logo" width="420" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-horizontal-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-horizontal.png" />
+    <img src="docs/assets/logo-horizontal.png" alt="craftPadDesign Logo" width="460" />
+  </picture>
 </p>
 
 <p align="center">
