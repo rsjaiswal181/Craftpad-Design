@@ -1,43 +1,11 @@
-import type { DesignDocument, DesignNode, PathPoint } from '@craftpad/shared';
-
-function contourToSvgD(pts: PathPoint[], x: number, y: number, closed?: boolean): string {
-  if (pts.length === 0) return '';
-  const segs: string[] = [`M ${x + pts[0].x} ${y + pts[0].y}`];
-  for (let i = 1; i < pts.length; i++) {
-    const prev = pts[i - 1];
-    const curr = pts[i];
-    if (
-      prev.cp2x !== undefined ||
-      prev.cp2y !== undefined ||
-      curr.cp1x !== undefined ||
-      curr.cp1y !== undefined
-    ) {
-      segs.push(
-        `C ${x + (prev.cp2x ?? prev.x)} ${y + (prev.cp2y ?? prev.y)} ${x + (curr.cp1x ?? curr.x)} ${y + (curr.cp1y ?? curr.y)} ${x + curr.x} ${y + curr.y}`,
-      );
-    } else {
-      segs.push(`L ${x + curr.x} ${y + curr.y}`);
-    }
-  }
-  if (closed) {
-    const last = pts[pts.length - 1];
-    const first = pts[0];
-    if (
-      last.cp2x !== undefined ||
-      last.cp2y !== undefined ||
-      first.cp1x !== undefined ||
-      first.cp1y !== undefined
-    ) {
-      segs.push(
-        `C ${x + (last.cp2x ?? last.x)} ${y + (last.cp2y ?? last.y)} ${x + (first.cp1x ?? first.x)} ${y + (first.cp1y ?? first.y)} ${x + first.x} ${y + first.y}`,
-      );
-    }
-    segs.push('Z');
-  }
-  return segs.join(' ');
-}
+import {
+  contourToSvgD,
+  getPolygonVertices,
+  getStarVertices,
+  type DesignDocument,
+  type DesignNode,
+} from '@craftpad/shared';
 import { getAbsoluteBounds } from './geometry.js';
-import { getPolygonVertices, getStarVertices } from './renderer.js';
 
 function escapeXml(text: string): string {
   return text
@@ -210,11 +178,28 @@ export function exportNodeToSvg(doc: DesignDocument, nodeId: string): string {
 </svg>`;
 }
 
-export function exportNodeToCss(node: DesignNode, doc?: DesignDocument): string {
+export function exportNodeToCss(
+  node: DesignNode,
+  doc?: DesignDocument,
+  unit: 'px' | 'rem' | '%' = 'px',
+): string {
+  const parent = node.parentId ? doc?.nodes?.[node.parentId] : undefined;
+  const fmtDim = (px: number, roundPx: boolean, parentDim?: number): string => {
+    if (unit === 'rem') {
+      const rem = Math.round((px / 16) * 1000) / 1000;
+      return `${rem}rem`;
+    }
+    if (unit === '%' && parentDim && parentDim > 0) {
+      const pct = Math.round((px / parentDim) * 1000) / 10;
+      return `${pct}%`;
+    }
+    return `${roundPx ? Math.round(px) : px}px`;
+  };
+
   const lines: string[] = [
     `/* ${node.name} (${node.type})${node.devStatus && node.devStatus !== 'none' ? ` · ${node.devStatus}` : ''} */`,
-    `width: ${Math.round(node.width)}px;`,
-    `height: ${Math.round(node.height)}px;`,
+    `width: ${fmtDim(node.width, true, parent?.width ?? 1440)};`,
+    `height: ${fmtDim(node.height, true, parent?.height ?? 900)};`,
   ];
 
   if (node.rotation) {
@@ -224,7 +209,7 @@ export function exportNodeToCss(node: DesignNode, doc?: DesignDocument): string 
     lines.push(`opacity: ${node.opacity};`);
   }
   if (node.cornerRadius) {
-    lines.push(`border-radius: ${node.cornerRadius}px;`);
+    lines.push(`border-radius: ${fmtDim(node.cornerRadius, false)};`);
   }
 
   const fill = node.fills.find((f) => f.visible);
@@ -259,16 +244,16 @@ export function exportNodeToCss(node: DesignNode, doc?: DesignDocument): string 
   const shadow = node.effects.find((e) => e.visible);
   if (shadow) {
     lines.push(
-      `box-shadow: ${shadow.offsetX}px ${shadow.offsetY}px ${shadow.blur}px ${shadow.color};`,
+      `box-shadow: ${fmtDim(shadow.offsetX, false)} ${fmtDim(shadow.offsetY, false)} ${fmtDim(shadow.blur, false)} ${shadow.color};`,
     );
   }
 
   if (node.type === 'text') {
     lines.push(`font-family: ${node.fontFamily ?? 'Inter, sans-serif'};`);
-    lines.push(`font-size: ${node.fontSize ?? 16}px;`);
+    lines.push(`font-size: ${fmtDim(node.fontSize ?? 16, false)};`);
     lines.push(`font-weight: ${node.fontWeight ?? 400};`);
     if (node.lineHeight) lines.push(`line-height: ${node.lineHeight};`);
-    if (node.letterSpacing) lines.push(`letter-spacing: ${node.letterSpacing}px;`);
+    if (node.letterSpacing) lines.push(`letter-spacing: ${fmtDim(node.letterSpacing, false)};`);
     if (node.textAlign) lines.push(`text-align: ${node.textAlign};`);
     if (node.textDecoration && node.textDecoration !== 'none') {
       lines.push(`text-decoration: ${node.textDecoration};`);
@@ -276,16 +261,16 @@ export function exportNodeToCss(node: DesignNode, doc?: DesignDocument): string 
   }
 
   if (node.layoutMode && node.layoutMode !== 'none') {
-    const pt = node.paddingTop ?? 16;
-    const pr = node.paddingRight ?? 16;
-    const pb = node.paddingBottom ?? 16;
-    const pl = node.paddingLeft ?? 16;
-    lines.push(`padding: ${pt}px ${pr}px ${pb}px ${pl}px;`);
+    const pt = fmtDim(node.paddingTop ?? 16, false);
+    const pr = fmtDim(node.paddingRight ?? 16, false);
+    const pb = fmtDim(node.paddingBottom ?? 16, false);
+    const pl = fmtDim(node.paddingLeft ?? 16, false);
+    lines.push(`padding: ${pt} ${pr} ${pb} ${pl};`);
     if (node.layoutMode === 'grid') {
       lines.push(`display: grid;`);
       lines.push(`grid-template-columns: repeat(${node.gridColumns ?? 2}, minmax(0, 1fr));`);
-      lines.push(`column-gap: ${node.gridColumnGap ?? node.itemSpacing ?? 12}px;`);
-      lines.push(`row-gap: ${node.itemSpacing ?? 12}px;`);
+      lines.push(`column-gap: ${fmtDim(node.gridColumnGap ?? node.itemSpacing ?? 12, false)};`);
+      lines.push(`row-gap: ${fmtDim(node.itemSpacing ?? 12, false)};`);
     } else {
       lines.push(`display: flex;`);
       lines.push(`flex-direction: ${node.layoutMode === 'horizontal' ? 'row' : 'column'};`);
@@ -308,7 +293,7 @@ export function exportNodeToCss(node: DesignNode, doc?: DesignDocument): string 
               : node.counterAxisAlign;
         lines.push(`align-items: ${ai};`);
       }
-      lines.push(`gap: ${node.itemSpacing ?? 12}px;`);
+      lines.push(`gap: ${fmtDim(node.itemSpacing ?? 12, false)};`);
     }
   }
 

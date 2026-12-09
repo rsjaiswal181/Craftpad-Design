@@ -1,5 +1,6 @@
 import type { CodeConnectMapping, DesignDocument, DesignNode, Paint } from '../types.js';
 import { resolveVariableValue } from '../ops.js';
+import { isInlineVectorNodeType } from '../svg.js';
 
 export type CodegenTarget =
   | 'html-css'
@@ -237,12 +238,15 @@ export function collectCssRuleMap(
     decls.position = 'relative';
   }
 
+  const isVector = isInlineVectorNodeType(node.type);
+
   if (node.sizingHorizontal === 'fill' && parent?.layoutMode === 'horizontal') {
     decls.flex = '1 1 0%';
   } else if (node.sizingHorizontal === 'fill' && parent?.layoutMode === 'vertical') {
     decls['align-self'] = 'stretch';
   } else {
-    decls.width = `${Math.round(node.width)}px`;
+    const cssW = isVector ? Math.max(1, Math.round(node.width)) : Math.round(node.width);
+    decls.width = `${cssW}px`;
   }
 
   if (node.sizingVertical === 'fill' && parent?.layoutMode === 'vertical') {
@@ -250,7 +254,8 @@ export function collectCssRuleMap(
   } else if (node.sizingVertical === 'hug') {
     decls['min-height'] = `${Math.round(node.height)}px`;
   } else {
-    decls.height = `${Math.round(node.height)}px`;
+    const cssH = isVector ? Math.max(1, Math.round(node.height)) : Math.round(node.height);
+    decls.height = `${cssH}px`;
   }
 
   if (node.minWidth !== undefined) decls['min-width'] = `${node.minWidth}px`;
@@ -260,40 +265,49 @@ export function collectCssRuleMap(
 
   if (node.rotation) decls.transform = `rotate(${Math.round(node.rotation * 10) / 10}deg)`;
   if (node.opacity < 1) decls.opacity = String(node.opacity);
-  if (node.type === 'ellipse') decls['border-radius'] = '9999px';
-  else if (node.cornerRadius) decls['border-radius'] = `${node.cornerRadius}px`;
-  if (node.clipsContent) decls.overflow = 'hidden';
+  if (isVector) {
+    decls.display = 'block';
+    decls.overflow = 'visible';
+  } else {
+    if (node.type === 'ellipse') decls['border-radius'] = '9999px';
+    else if (node.cornerRadius) decls['border-radius'] = `${node.cornerRadius}px`;
+    if (node.clipsContent) decls.overflow = 'hidden';
 
-  const activeFill = node.fills.find((f) => f.visible);
-  if (activeFill) {
-    const varToken =
-      opts.useTokens && node.variableBindings?.fillColor
-        ? doc.variables?.[node.variableBindings.fillColor]
-        : undefined;
-    const styleToken =
-      opts.useTokens && node.fillStyleId ? doc.styles?.[node.fillStyleId] : undefined;
-    const bgVal = varToken
-      ? `var(--${toKebabCase(varToken.name)}, ${paintToCssBackground(activeFill)})`
-      : styleToken && styleToken.kind === 'color'
-        ? `var(--style-${toKebabCase(styleToken.name)}, ${paintToCssBackground(activeFill)})`
-        : paintToCssBackground(activeFill);
-    if (bgVal) {
-      if (node.type === 'text') decls.color = bgVal;
-      else decls.background = bgVal;
+    const activeFill = node.fills.find((f) => f.visible);
+    if (activeFill) {
+      const varToken =
+        opts.useTokens && node.variableBindings?.fillColor
+          ? doc.variables?.[node.variableBindings.fillColor]
+          : undefined;
+      const styleToken =
+        opts.useTokens && node.fillStyleId ? doc.styles?.[node.fillStyleId] : undefined;
+      const bgVal = varToken
+        ? `var(--${toKebabCase(varToken.name)}, ${paintToCssBackground(activeFill)})`
+        : styleToken && styleToken.kind === 'color'
+          ? `var(--style-${toKebabCase(styleToken.name)}, ${paintToCssBackground(activeFill)})`
+          : paintToCssBackground(activeFill);
+      if (bgVal) {
+        if (node.type === 'text') decls.color = bgVal;
+        else decls.background = bgVal;
+      }
     }
-  }
 
-  const activeStroke = node.strokes.find((s) => s.visible);
-  if (activeStroke) {
-    decls.border = `${activeStroke.width}px ${activeStroke.dash?.length ? 'dashed' : 'solid'} ${activeStroke.color}`;
-  } else if (node.interactions && node.interactions.length > 0) {
-    decls.border = 'none';
+    const activeStroke = node.strokes.find((s) => s.visible);
+    if (activeStroke) {
+      decls.border = `${activeStroke.width}px ${activeStroke.dash?.length ? 'dashed' : 'solid'} ${activeStroke.color}`;
+    } else if (node.interactions && node.interactions.length > 0) {
+      decls.border = 'none';
+    }
   }
 
   const activeShadow = node.effects.find((e) => e.visible);
   if (activeShadow) {
-    decls['box-shadow'] =
-      `${activeShadow.offsetX}px ${activeShadow.offsetY}px ${activeShadow.blur}px ${activeShadow.color}`;
+    if (isVector) {
+      decls.filter = `drop-shadow(${activeShadow.offsetX}px ${activeShadow.offsetY}px ${activeShadow.blur}px ${activeShadow.color})`;
+    } else {
+      decls['box-shadow'] =
+        `${activeShadow.offsetX}px ${activeShadow.offsetY}px ${activeShadow.blur}px ${activeShadow.color}`;
+    }
   }
 
   if (node.type === 'text') {

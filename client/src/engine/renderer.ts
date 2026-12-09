@@ -1,10 +1,13 @@
-import type {
-  CollaboratorPresence,
-  DesignDocument,
-  DesignNode,
-  Paint,
-  PathPoint,
+import {
+  getPolygonVertices,
+  getStarVertices,
+  type CollaboratorPresence,
+  type DesignDocument,
+  type DesignNode,
+  type Paint,
+  type PathPoint,
 } from '@craftpad/shared';
+export { getPolygonVertices, getStarVertices };
 import {
   getAbsoluteBounds,
   getHandlePositions,
@@ -49,48 +52,6 @@ function getCachedImage(src: string, onLoad?: () => void): HTMLImageElement | nu
   img.src = src;
   IMAGE_CACHE.set(src, img);
   return img.complete && img.naturalWidth > 0 ? img : null;
-}
-
-export function getPolygonVertices(
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  sides = 3,
-): Array<{ x: number; y: number }> {
-  const n = Math.max(3, Math.min(12, Math.round(sides)));
-  const cx = x + width / 2;
-  const cy = y + height / 2;
-  const rx = width / 2;
-  const ry = height / 2;
-  const pts: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < n; i++) {
-    const angle = -Math.PI / 2 + (i * Math.PI * 2) / n;
-    pts.push({ x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry });
-  }
-  return pts;
-}
-
-export function getStarVertices(
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  points = 5,
-  innerRatio = 0.45,
-): Array<{ x: number; y: number }> {
-  const spikes = Math.max(3, Math.min(12, Math.round(points)));
-  const cx = x + width / 2;
-  const cy = y + height / 2;
-  const rx = width / 2;
-  const ry = height / 2;
-  const pts: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < spikes * 2; i++) {
-    const r = i % 2 === 0 ? 1 : innerRatio;
-    const angle = -Math.PI / 2 + (i * Math.PI) / spikes;
-    pts.push({ x: cx + Math.cos(angle) * rx * r, y: cy + Math.sin(angle) * ry * r });
-  }
-  return pts;
 }
 
 function createFillStyle(

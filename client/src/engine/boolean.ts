@@ -1,6 +1,10 @@
-import type { DesignNode, PathPoint } from '@craftpad/shared';
+import {
+  getPolygonVertices,
+  getStarVertices,
+  type DesignNode,
+  type PathPoint,
+} from '@craftpad/shared';
 import { getAbsoluteBounds } from './geometry.js';
-import { getPolygonVertices, getStarVertices } from './renderer.js';
 
 export type BooleanOpKind = 'union' | 'subtract' | 'intersect' | 'exclude';
 

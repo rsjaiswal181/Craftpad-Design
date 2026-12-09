@@ -1,9 +1,9 @@
 # craftPadDesign — Post-v1.2.0 Backlog (`v1.2.x` & `v1.3.0`)
 
 ## `v1.2.x` Immediate Stability & Polish Patches
-1. **Sync Monorepo Package Versions (`1.2.0`):** Align internal `@craftpad/shared`, `@craftpad/server`, and `@craftpad/client` package manifest versions with root `1.2.0`.
-2. **Inline Vector `<svg>` in HTML/React Codegen:** Upgrade `webAdapters.ts` so `path`, `polygon`, `star`, and `line` primitives inside frames emit inline crisp `<svg>` elements directly alongside layout DOM rather than `<div>` boxes.
-3. **Unit-Aware CSS Export Snippet (`rem`):** Apply active `Inspect Unit` selection (`px` / `rem`) to `exportNodeToCss` output cleanly.
+1. **Sync Monorepo Package Versions (`DONE in v1.2.1`):** Aligned `@craftpad/shared`, `@craftpad/server`, `@craftpad/client`, `@craftpad/desktop`, `@craftpad/mcp`, `craftpad-figma-bridge`, and root `package.json` uniformly to `1.2.1`.
+2. **Inline Vector `<svg>` in HTML/React Codegen (`DONE in v1.2.1`):** `shared/src/svg.ts` & `webAdapters.ts` now emit crisp inline `<svg>` elements (`<path>`, `<polygon>`, `<line>`, `<polyline>`) across HTML and JSX targets while keeping CSS boxes clean.
+3. **Unit-Aware CSS Export Snippet (`DONE in v1.2.1`):** Active Dev Mode `Inspect Unit` (`px` / `rem` / `%`) now drives live `exportNodeToCss` output & **Copy CSS**.
 4. **Live Figma Integration Smoke Suite:** When an optional CI/local `FIGMA_TEST_TOKEN` secret is supplied, add an opt-in nightly integration job verifying real `api.figma.com` responses alongside deterministic mocks.
 5. **Interactive Human Usability Sessions:** Execute moderated T1–T9 study with 3–5 external UI/UX designers using [DESIGNER_USABILITY_TEST_PLAN.md](DESIGNER_USABILITY_TEST_PLAN.md).
 

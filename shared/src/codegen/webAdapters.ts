@@ -1,4 +1,5 @@
 import type { DesignDocument, DesignNode } from '../types.js';
+import { buildInlineSvgMarkup, isInlineVectorNodeType } from '../svg.js';
 import {
   buildCssTokensContent,
   collectCssRuleMap,
@@ -47,17 +48,24 @@ function toTailwindClasses(doc: DesignDocument, node: DesignNode, isRoot: boolea
     cls.push(`p-[${node.paddingTop ?? 16}px]`);
   }
 
-  cls.push(node.sizingHorizontal === 'fill' ? 'w-full' : `w-[${Math.round(node.width)}px]`);
-  cls.push(node.sizingVertical === 'fill' ? 'flex-1' : `h-[${Math.round(node.height)}px]`);
-  if (node.type === 'ellipse') cls.push('rounded-full');
-  else if (node.cornerRadius) cls.push(`rounded-[${node.cornerRadius}px]`);
+  const isVector = isInlineVectorNodeType(node.type);
+  const twW = isVector ? Math.max(1, Math.round(node.width)) : Math.round(node.width);
+  const twH = isVector ? Math.max(1, Math.round(node.height)) : Math.round(node.height);
+  cls.push(node.sizingHorizontal === 'fill' ? 'w-full' : `w-[${twW}px]`);
+  cls.push(node.sizingVertical === 'fill' ? 'flex-1' : `h-[${twH}px]`);
+  if (isVector) {
+    cls.push('block', 'overflow-visible');
+  } else {
+    if (node.type === 'ellipse') cls.push('rounded-full');
+    else if (node.cornerRadius) cls.push(`rounded-[${node.cornerRadius}px]`);
 
-  const fill = node.fills.find((f) => f.visible);
-  if (fill?.type === 'solid') {
-    cls.push(node.type === 'text' ? `text-[${fill.color}]` : `bg-[${fill.color}]`);
+    const fill = node.fills.find((f) => f.visible);
+    if (fill?.type === 'solid') {
+      cls.push(node.type === 'text' ? `text-[${fill.color}]` : `bg-[${fill.color}]`);
+    }
+    const stroke = node.strokes.find((s) => s.visible);
+    if (stroke) cls.push(`border-[${stroke.width}px]`, `border-[${stroke.color}]`);
   }
-  const stroke = node.strokes.find((s) => s.visible);
-  if (stroke) cls.push(`border-[${stroke.width}px]`, `border-[${stroke.color}]`);
   if (node.type === 'text') {
     cls.push(`text-[${node.fontSize ?? 16}px]`, `font-[${node.fontWeight ?? 400}]`);
     if (node.textAlign) cls.push(`text-${node.textAlign}`);
@@ -103,6 +111,13 @@ export function generateWebCode(
     const clsAttr = jsx ? 'className' : 'class';
     const clsVal = useTw ? toTailwindClasses(doc, node, isRoot) : (classNames.get(nodeId) ?? 'layer');
 
+    if (isInlineVectorNodeType(node.type)) {
+      if (tag === 'button') {
+        const innerSvg = buildInlineSvgMarkup(node, { jsx, omitClass: true });
+        return `${pad}<button type="button" ${clsAttr}="${clsVal}" aria-label="${escapeHtml(node.name)}">${innerSvg}</button>`;
+      }
+      return `${pad}${buildInlineSvgMarkup(node, { jsx, classAttr: clsAttr, className: clsVal })}`;
+    }
     if (tag === 'img') {
       const src = node.imageUrl ? escapeHtml(node.imageUrl) : '';
       return `${pad}<img ${clsAttr}="${clsVal}" src="${src}" alt="${escapeHtml(node.name)}" />`;
@@ -165,6 +180,13 @@ ${htmlBody}
     }
     const tag = semanticTag(node);
     const clsVal = useTw ? toTailwindClasses(doc, node, isRoot) : (classNames.get(nodeId) ?? 'layer');
+    if (isInlineVectorNodeType(node.type)) {
+      if (tag === 'button') {
+        const innerSvg = buildInlineSvgMarkup(node, { jsx: true, omitClass: true });
+        return `${pad}<button type="button" className="${clsVal}" aria-label="${escapeHtml(node.name)}">${innerSvg}</button>`;
+      }
+      return `${pad}${buildInlineSvgMarkup(node, { jsx: true, classAttr: 'className', className: clsVal })}`;
+    }
     if (tag === 'img') {
       const src = node.imageUrl ? escapeHtml(node.imageUrl) : '';
       return `${pad}<img className="${clsVal}" src="${src}" alt="${escapeHtml(node.name)}" />`;

@@ -733,7 +733,7 @@ export function DevInspectPanel(props: DevInspectPanelProps) {
           <button
             type="button"
             className="secondary-btn"
-            onClick={() => copyText(exportNodeToCss(node, doc), 'CSS')}
+            onClick={() => copyText(exportNodeToCss(node, doc, unit), 'CSS')}
           >
             <Copy size={12} aria-hidden="true" /> Copy CSS
           </button>
@@ -750,7 +750,7 @@ export function DevInspectPanel(props: DevInspectPanelProps) {
             lineHeight: 1.5,
           }}
         >
-          <code>{exportNodeToCss(node, doc)}</code>
+          <code>{exportNodeToCss(node, doc, unit)}</code>
         </pre>
       </div>
 

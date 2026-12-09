@@ -19,7 +19,7 @@ export function createCraftPadMcpServer(config: McpServerConfig): {
   const access = new McpProjectAccess(config);
   const server = new McpServer({
     name: 'craftpad-mcp',
-    version: '1.2.0',
+    version: '1.2.1',
   });
   registerAllTools(server, access);
   registerAllResources(server, access);
@@ -54,7 +54,7 @@ export async function startMcpHttpServer(
       const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (reqUrl.pathname === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, server: 'craftpad-mcp', version: '1.2.0' }));
+        res.end(JSON.stringify({ ok: true, server: 'craftpad-mcp', version: '1.2.1' }));
         return;
       }
       if (reqUrl.pathname !== '/mcp') {

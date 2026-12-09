@@ -649,9 +649,11 @@ test('BATCH3-DEVMODE — Dev Mode Read-Only Lock, Unit Conversion (rem/%), Box M
   expect(devBtnAfter.x).toBe(devBtnBefore.x);
   expect(devBtnAfter.y).toBe(devBtnBefore.y);
 
-  // Switch inspect unit to rem and check Box Model renders 10rem × 4rem cleanly
+  // Switch inspect unit to rem and check Box Model & live CSS snippet convert cleanly
   await inspector.getByLabel('Inspect Unit').selectOption('rem');
   await expect(inspector.getByLabel('Visual Box Model')).toContainText('10rem × 4rem');
+  await expect(inspector.locator('pre code').first()).toContainText('width: 10rem;');
+  await expect(inspector.locator('pre code').first()).toContainText('height: 4rem;');
 
   // Set ready-for-dev status + Isolate in Focus View + Exit Focus View
   await inspector.getByLabel('Developer Status').selectOption('ready-for-dev');

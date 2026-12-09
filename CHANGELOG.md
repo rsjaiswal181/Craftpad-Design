@@ -2,6 +2,14 @@
 
 All notable changes to **craftPadDesign** are documented in this file.
 
+## [1.2.1] — 2026-12-09
+
+### Fixed (`v1.2.1` — Release Stabilization & Codegen Fidelity)
+- **Design-to-Code Visual Fidelity (`shared/src/codegen/ir.ts`, `webAdapters.ts`):** Added `box-sizing: border-box` on generated web layers, fixed translucent fill/gradient opacity output (`rgba(...)`), added white typography / flex centering / border resets for interactive `<button>` controls, and kept childless shape buttons free of invented text.
+- **Inline Vector `<svg>` Codegen (`shared/src/svg.ts`, `webAdapters.ts`):** Emits real JSX- and HTML-safe inline `<svg>` elements (`<path>`, `<polygon>`, `<line>`, `<polyline>`) directly for `path`, `polygon`, `star`, `line`, and `arrow` nodes, eliminating spurious rectangular background/border CSS boxes on vectors and deduplicating geometry helpers (`getPolygonVertices`, `getStarVertices`, `contourToSvgD`).
+- **Dev Mode `px`/`rem` CSS Snippet Sync (`DevInspectPanel.tsx`, `exportNodeToCss`):** Switching the Dev Mode `Inspect Unit` selector (`px`, `rem`, `%`) now updates both the live `CSS Properties` code snippet and **Copy CSS** clipboard output without mutating design coordinates.
+- **Monorepo Version Alignment:** Aligned internal packages (`@craftpad/shared`, `@craftpad/server`, `@craftpad/client`, `@craftpad/desktop`, `@craftpad/mcp`, `craftpad-figma-bridge`) and root `package.json` uniformly to `1.2.1`.
+
 ## [1.2.0] — 2026-12-09
 
 ### Added (`v1.2.0` — Figma Migration, Dev Mode, Design-to-Code & MCP Platform)

@@ -142,13 +142,11 @@ jobs:
           - **macOS (Universal — Apple Silicon & Intel):** `craftPadDesign-macOS.dmg`
           - **Windows (64-bit NSIS Installer):** `craftPadDesign-Windows-Setup.exe`
 
-          ## Highlights (v1.2.0)
-          - Browser & native Electron desktop studio (`craftPadDesign v1.2.0`) with multi-tab workspace shell
-          - **Figma Migration & Clipboard Bridge:** Import from Figma REST API v1, SVG vector parser, PNG/JPG/PDF, standalone `figma-plugin/` (`.craftpad.json`), or paste SVG/Figma HTML payloads directly onto the canvas with persisted Import Quality Reports
-          - **Developer Mode (`Shift+D`) & Visual Inspect:** Read-only engineering lock, Visual Box Model, hover pixel calipers, Focus View isolation, `px`/`rem`/`%` units, 5-stage `devStatus`, saved checkpoint diffs, and Component Playground
-          - **15-Target Design-to-Code Engine & Code Connect:** Generate code for React, Next.js, Tailwind, HTML/CSS, Vanilla JS, Vue, Nuxt, Angular, Svelte, React Native, Flutter, SwiftUI, and Jetpack Compose + live Code Connect component mappings
-          - **Model Context Protocol (`@craftpad/mcp`):** Independent `stdio` & Bearer-authenticated Streamable HTTP MCP server for Claude Desktop, Claude Code, Cursor & VS Code MCP clients
-          - **Handoff & Batch Exports:** Export `@1x`/`@2x`/`@3x` PNG, JPG, SVG, PDF, Batch Frames ZIP, Design Tokens JSON, and full Developer Handoff ZIP packages
+          ## Highlights (v1.2.1)
+          - **Stabilization & Codegen Visual Fidelity:** Emits `box-sizing: border-box`, translucent `rgba()` fills/gradients, borderless CTA `<button>` styles, and real inline `<svg>` primitives for `path`, `polygon`, `star`, `line`, and `arrow` elements across HTML & React/TSX outputs
+          - **Unit-Aware Dev Mode CSS:** `CSS Properties` and **Copy CSS** inside Dev Mode (`Shift+D`) reflect the active `px` / `rem` / `%` inspect unit dynamically without mutating design coordinates
+          - **Aligned `1.2.1` Workspace Packages & Security:** Synchronized all workspace packages (`@craftpad/shared`, `server`, `client`, `desktop`, `@craftpad/mcp`, `craftpad-figma-bridge`) to `1.2.1` with `0` high/critical npm audit findings
+          - **Full v1.2 Platform:** Figma API / Bridge Plugin / SVG / Clipboard migration, Dev Mode (`Shift+D`) visual inspect & Code Connect, 15-target Design-to-Code + Handoff ZIP packages, and `@craftpad/mcp` (`stdio` + Bearer Streamable HTTP) server
 
           ## Installation Instructions
           ### macOS

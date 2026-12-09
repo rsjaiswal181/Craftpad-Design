@@ -1074,6 +1074,13 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
     expect(cssBtn).toContain('border: 2px dashed #312e81;');
     expect(cssBtn).toContain('var(--brand-primary)');
 
+    const cssFrameRem = exportNodeToCss(doc.nodes[frameId], doc, 'rem');
+    expect(cssFrameRem).toContain('padding: 1.5rem 1.5rem 1.5rem 1.5rem;');
+    const cssBtnRem = exportNodeToCss(doc.nodes['card_btn'], doc, 'rem');
+    expect(cssBtnRem).toContain('width: 13.75rem;');
+    expect(cssBtnRem).toContain('height: 2.75rem;');
+    expect(cssBtnRem).toContain('border-radius: 0.625rem;');
+
     const singleSvg = exportNodeToSvg(doc, 'card_btn');
     expect(singleSvg).toContain('viewBox="0 0 220 44"');
     expect(singleSvg).toContain('rx="10"');
