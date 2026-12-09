@@ -35,6 +35,8 @@ export function App() {
   const [versionLabel, setVersionLabel] = useState('');
   const [leftWidth, setLeftWidth] = useState(256);
   const [rightWidth, setRightWidth] = useState(296);
+  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const collabDialogRef = useRef<HTMLDialogElement>(null);
   const versionsDialogRef = useRef<HTMLDialogElement>(null);
   const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
@@ -114,7 +116,10 @@ export function App() {
         e.preventDefault();
         store.deleteSelected();
       } else if (!mod && e.key.toLowerCase() === 'v') store.setTool('select');
-      else if (!mod && e.key.toLowerCase() === 'x' && e.shiftKey) store.setTool('section');
+      else if (!mod && e.key.toLowerCase() === 'd' && e.shiftKey) {
+        e.preventDefault();
+        store.setMode((m) => (m === 'inspect' ? 'design' : 'inspect'));
+      } else if (!mod && e.key.toLowerCase() === 'x' && e.shiftKey) store.setTool('section');
       else if (!mod && e.key.toLowerCase() === 'f') store.setTool('frame');
       else if (!mod && e.key.toLowerCase() === 'r') store.setTool('rect');
       else if (!mod && e.key.toLowerCase() === 'o') store.setTool('ellipse');
@@ -311,6 +316,12 @@ export function App() {
     { id: 'fit', label: 'Zoom to Fit', shortcut: 'Shift+1', run: store.zoomToFit },
     { id: 'fit-sel', label: 'Zoom to Selection', shortcut: 'Shift+2', run: store.zoomToSelection },
     { id: 'present', label: 'Present Prototype', run: () => setPrototypeOpen(true) },
+    {
+      id: 'dev-mode',
+      label: `${store.mode === 'inspect' ? 'Exit' : 'Enter'} Dev Mode`,
+      shortcut: 'Shift+D',
+      run: () => store.setMode((m) => (m === 'inspect' ? 'design' : 'inspect')),
+    },
     { id: 'grid', label: `${store.showGrid ? 'Hide' : 'Show'} Canvas Grid`, run: () => store.setShowGrid((v) => !v) },
     { id: 'rulers', label: `${store.showRulers ? 'Hide' : 'Show'} Rulers`, run: () => store.setShowRulers((v) => !v) },
     { id: 'group', label: 'Group Selected Layers', shortcut: '⌘G', run: store.groupSelected },
@@ -374,6 +385,8 @@ export function App() {
         doc={activeDoc}
         tool={store.tool}
         setTool={store.setTool}
+        mode={store.mode}
+        onToggleDevMode={() => store.setMode((m) => (m === 'inspect' ? 'design' : 'inspect'))}
         zoom={store.zoom}
         setZoom={(z) => store.setZoom(z)}
         zoomToFit={store.zoomToFit}
@@ -526,6 +539,9 @@ export function App() {
           snapToGrid={store.snapToGrid}
           editingPathNodeId={store.editingPathNodeId}
           setEditingPathNodeId={store.setEditingPathNodeId}
+          focusNodeId={focusNodeId}
+          onExitFocus={() => setFocusNodeId(null)}
+          onHoverNodeChange={setHoveredNodeId}
           onAddGuide={store.addPageGuide}
           zoom={store.zoom}
           setZoom={store.setZoom}
@@ -602,6 +618,10 @@ export function App() {
             onSetInstanceProp={store.setInstanceProp}
             onSwapInstance={store.swapInstance}
             onExportSelection={handleExportSelectedAsset}
+            hoveredNodeId={hoveredNodeId}
+            focusNodeId={focusNodeId}
+            onToggleFocus={(id) => setFocusNodeId(id)}
+            versionSnapshots={store.versionSnapshots}
           />
         </div>
       </div>

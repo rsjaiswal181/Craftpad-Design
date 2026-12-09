@@ -621,8 +621,12 @@ export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
   }
   if (
     src.devStatus === 'none' ||
-    src.devStatus === 'ready' ||
+    src.devStatus === 'draft' ||
     src.devStatus === 'in-progress' ||
+    src.devStatus === 'ready' ||
+    src.devStatus === 'ready-for-dev' ||
+    src.devStatus === 'in-development' ||
+    src.devStatus === 'completed' ||
     src.devStatus === 'changes-requested'
   ) {
     patch.devStatus = src.devStatus;

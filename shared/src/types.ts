@@ -226,7 +226,15 @@ export interface DesignNode {
   overflowScroll?: 'none' | 'vertical' | 'horizontal' | 'both';
   prototypeFlowName?: string;
   // Developer handoff metadata
-  devStatus?: 'none' | 'ready' | 'in-progress' | 'changes-requested';
+  devStatus?:
+    | 'none'
+    | 'draft'
+    | 'in-progress'
+    | 'ready'
+    | 'ready-for-dev'
+    | 'in-development'
+    | 'completed'
+    | 'changes-requested';
   devNote?: string;
 }
 

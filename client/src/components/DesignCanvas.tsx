@@ -36,6 +36,9 @@ interface DesignCanvasProps {
   snapToGrid?: boolean;
   editingPathNodeId?: string | null;
   setEditingPathNodeId?: (id: string | null) => void;
+  focusNodeId?: string | null;
+  onExitFocus?: () => void;
+  onHoverNodeChange?: (nodeId: string | null) => void;
   onAddGuide?: (orientation: 'horizontal' | 'vertical', position: number) => void;
   zoom: number;
   setZoom: (z: number | ((prev: number) => number)) => void;
@@ -266,6 +269,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
         marqueeBox,
         draftPathPoints,
         editingPathNodeId,
+        focusNodeId: props.focusNodeId,
         peers,
       });
     };
@@ -286,6 +290,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
     showRulers,
     snapToGrid,
     editingPathNodeId,
+    props.focusNodeId,
     snapGuides,
     marqueeBox,
     draftPathPoints,
@@ -314,6 +319,23 @@ export function DesignCanvas(props: DesignCanvasProps) {
         origPanX: pan.x,
         origPanY: pan.y,
       };
+      return;
+    }
+
+    // Read-only selection lock in Dev Mode (prevents accidental design mutation)
+    if (mode === 'inspect') {
+      const hitId = hitTestPage(doc, doc.activePageId, wx, wy);
+      if (hitId) {
+        onSelect(
+          e.shiftKey
+            ? selectedIds.includes(hitId)
+              ? selectedIds
+              : [...selectedIds, hitId]
+            : [hitId],
+        );
+      } else {
+        onSelect([]);
+      }
       return;
     }
 
@@ -638,7 +660,10 @@ export function DesignCanvas(props: DesignCanvasProps) {
     const state = interactionRef.current;
     if (state.kind === 'idle') {
       const hitId = hitTestPage(doc, doc.activePageId, wx, wy);
-      if (hitId !== hoveredId) setHoveredId(hitId);
+      if (hitId !== hoveredId) {
+        setHoveredId(hitId);
+        props.onHoverNodeChange?.(hitId);
+      }
       return;
     }
 
@@ -1346,6 +1371,43 @@ export function DesignCanvas(props: DesignCanvasProps) {
           {draftPathPoints.length >= 2 && (
             <button type="button" className="primary-btn" onClick={() => finishDraftPath(false)}>
               Finish Path
+            </button>
+          )}
+        </div>
+      )}
+
+      {(mode === 'inspect' || props.focusNodeId) && (
+        <div
+          aria-label="Developer Mode Indicator"
+          style={{
+            position: 'absolute',
+            top: showRulers ? 28 : 10,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 12,
+            background: 'rgba(15, 23, 42, 0.92)',
+            color: '#f8fafc',
+            border: '1px solid rgba(236, 72, 153, 0.5)',
+            borderRadius: 999,
+            padding: '4px 12px',
+            fontSize: 11,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
+          }}
+        >
+          {mode === 'inspect' && (
+            <span>Dev Mode (Read-Only) · Hover layers to measure spacing</span>
+          )}
+          {props.focusNodeId && props.onExitFocus && (
+            <button
+              type="button"
+              className="primary-btn"
+              style={{ fontSize: 10, padding: '2px 8px' }}
+              onClick={props.onExitFocus}
+            >
+              Exit Focus View
             </button>
           )}
         </div>

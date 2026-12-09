@@ -1,6 +1,7 @@
 import {
   ArrowUpRight,
   Circle,
+  Code2,
   Command,
   Download,
   Frame,
@@ -27,12 +28,14 @@ import {
   Users,
 } from 'lucide-react';
 import { sanitizeImageDataUrl, type CollaboratorPresence, type DesignDocument } from '@craftpad/shared';
-import type { ActiveTool } from '../state/useDesignStore.js';
+import type { ActiveTool, InspectorMode } from '../state/useDesignStore.js';
 import { downloadTextFile, exportPageToSvg } from '../engine/export.js';
 
 interface TopBarProps {
   doc: DesignDocument;
   tool: ActiveTool;
+  mode?: InspectorMode;
+  onToggleDevMode?: () => void;
   setTool: (tool: ActiveTool) => void;
   zoom: number;
   setZoom: (z: number) => void;
@@ -238,11 +241,26 @@ export function TopBar(props: TopBarProps) {
           type="button"
           className="secondary-btn"
           aria-label="Present Interactive Prototype"
+          title="Present Prototype"
           onClick={props.onOpenPrototype}
         >
           <Play size={13} aria-hidden="true" />
           <span>Present</span>
         </button>
+
+        {props.onToggleDevMode && (
+          <button
+            type="button"
+            className={props.mode === 'inspect' ? 'primary-btn' : 'secondary-btn'}
+            aria-label="Toggle Dev Mode (Shift+D)"
+            aria-pressed={props.mode === 'inspect'}
+            title="Developer Inspect Mode (Shift+D)"
+            onClick={props.onToggleDevMode}
+          >
+            <Code2 size={13} aria-hidden="true" />
+            <span>Dev Mode</span>
+          </button>
+        )}
 
         <button
           type="button"

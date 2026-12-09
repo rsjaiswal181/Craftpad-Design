@@ -15,8 +15,8 @@ import {
   type VariableBindings,
 } from '@craftpad/shared';
 import type { BooleanOpKind } from '../engine/boolean.js';
-import type { InspectorMode } from '../state/useDesignStore.js';
-import { exportNodeToCss, exportNodeToSvg } from '../engine/export.js';
+import type { InspectorMode, VersionSnapshot } from '../state/useDesignStore.js';
+import { DevInspectPanel } from './DevInspectPanel.js';
 
 interface RightInspectorProps {
   doc: DesignDocument;
@@ -49,6 +49,10 @@ interface RightInspectorProps {
   onSetInstanceProp?: (nodeId: string, propId: string, value: boolean | string) => void;
   onSwapInstance?: (nodeId: string, targetComponentId: string) => void;
   onExportSelection?: (nodeId: string, format: 'png' | 'png2x' | 'svg' | 'pdf') => void;
+  hoveredNodeId?: string | null;
+  focusNodeId?: string | null;
+  onToggleFocus?: (nodeId: string | null) => void;
+  versionSnapshots?: VersionSnapshot[];
 }
 
 export function RightInspector(props: RightInspectorProps) {
@@ -1818,209 +1822,16 @@ export function RightInspector(props: RightInspectorProps) {
           </div>
         </>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div className="panel-section">
-            <h3 className="panel-title">Developer Status & Annotation</h3>
-            <label className="field-label">
-              Handoff Status
-              <select
-                aria-label="Developer Status"
-                className="field-input"
-                value={node.devStatus ?? 'none'}
-                onChange={(e) =>
-                  onUpdateNode(node.id, {
-                    devStatus: e.target.value as DesignNode['devStatus'],
-                  })
-                }
-              >
-                <option value="none">Not Marked</option>
-                <option value="ready">Ready for Dev</option>
-                <option value="in-progress">In Progress</option>
-                <option value="changes-requested">Changes Requested</option>
-              </select>
-            </label>
-            <label className="field-label">
-              Engineering Note
-              <textarea
-                aria-label="Developer Note"
-                className="field-input"
-                rows={2}
-                placeholder="Document interaction states, tokens, or edge cases…"
-                value={node.devNote ?? ''}
-                onChange={(e) => onUpdateNode(node.id, { devNote: e.target.value }, true, 'devNote')}
-              />
-            </label>
-          </div>
-
-          <div className="panel-section">
-            <h3 className="panel-title">Layout & Spacing Spec</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 11 }}>
-              <div style={{ padding: 6, borderRadius: 6, background: 'var(--bg-elevated)' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Size: </span>
-                <strong>
-                  {Math.round(node.width)} × {Math.round(node.height)} px
-                </strong>
-              </div>
-              <div style={{ padding: 6, borderRadius: 6, background: 'var(--bg-elevated)' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Pos: </span>
-                <strong>
-                  {Math.round(node.x)}, {Math.round(node.y)} px
-                </strong>
-              </div>
-              {node.parentId && doc.nodes[node.parentId] && (
-                <div
-                  style={{
-                    gridColumn: '1 / -1',
-                    padding: 6,
-                    borderRadius: 6,
-                    background: 'var(--bg-elevated)',
-                  }}
-                >
-                  <span style={{ color: 'var(--text-muted)' }}>Parent Offsets (T/R/B/L): </span>
-                  <strong>
-                    {Math.round(node.y)} /{' '}
-                    {Math.round(doc.nodes[node.parentId].width - (node.x + node.width))} /{' '}
-                    {Math.round(doc.nodes[node.parentId].height - (node.y + node.height))} /{' '}
-                    {Math.round(node.x)} px
-                  </strong>
-                </div>
-              )}
-              {(node.layoutMode && node.layoutMode !== 'none') && (
-                <div
-                  style={{
-                    gridColumn: '1 / -1',
-                    padding: 6,
-                    borderRadius: 6,
-                    background: 'var(--bg-elevated)',
-                  }}
-                >
-                  <span style={{ color: 'var(--text-muted)' }}>Padding / Gap: </span>
-                  <strong>
-                    {node.paddingTop ?? 16}/{node.paddingRight ?? 16}/{node.paddingBottom ?? 16}/
-                    {node.paddingLeft ?? 16} · gap {node.itemSpacing ?? 12}px
-                  </strong>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {(node.componentId || node.fillStyleId || node.textStyleId || node.variableBindings) && (
-            <div className="panel-section">
-              <h3 className="panel-title">Component & Tokens</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-                {node.componentId && doc.components[node.componentId] && (
-                  <div>
-                    Component: <strong>{doc.components[node.componentId].name}</strong>
-                    {doc.components[node.componentId].variantProperties?.Variant
-                      ? ` (${doc.components[node.componentId].variantProperties?.Variant})`
-                      : ''}
-                  </div>
-                )}
-                {node.fillStyleId && doc.styles?.[node.fillStyleId] && (
-                  <div>Fill Style: {doc.styles[node.fillStyleId].name}</div>
-                )}
-                {node.textStyleId && doc.styles?.[node.textStyleId] && (
-                  <div>Text Style: {doc.styles[node.textStyleId].name}</div>
-                )}
-                {node.variableBindings?.fillColor &&
-                  doc.variables?.[node.variableBindings.fillColor] && (
-                    <div>Color Token: {doc.variables[node.variableBindings.fillColor].name}</div>
-                  )}
-              </div>
-            </div>
-          )}
-
-          {props.onExportSelection && (
-            <div className="panel-section">
-              <h3 className="panel-title">Export Selected Asset</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => props.onExportSelection?.(node.id, 'png')}
-                >
-                  Download PNG
-                </button>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => props.onExportSelection?.(node.id, 'png2x')}
-                >
-                  Download PNG @2x
-                </button>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => props.onExportSelection?.(node.id, 'svg')}
-                >
-                  Download SVG
-                </button>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => props.onExportSelection?.(node.id, 'pdf')}
-                >
-                  Download PDF
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="panel-section">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 className="panel-title">CSS Properties</h3>
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => navigator.clipboard?.writeText(exportNodeToCss(node, doc))}
-              >
-                <Copy size={12} aria-hidden="true" /> Copy CSS
-              </button>
-            </div>
-            <pre
-              style={{
-                margin: 0,
-                padding: 10,
-                borderRadius: 8,
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: 11,
-                overflowX: 'auto',
-                lineHeight: 1.5,
-              }}
-            >
-              <code>{exportNodeToCss(node, doc)}</code>
-            </pre>
-          </div>
-
-          <div className="panel-section">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 className="panel-title">SVG Markup</h3>
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => navigator.clipboard?.writeText(exportNodeToSvg(doc, node.id))}
-              >
-                <Copy size={12} aria-hidden="true" /> Copy SVG
-              </button>
-            </div>
-            <pre
-              style={{
-                margin: 0,
-                padding: 10,
-                borderRadius: 8,
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: 10,
-                overflowX: 'auto',
-                maxHeight: 160,
-                lineHeight: 1.45,
-              }}
-            >
-              <code>{exportNodeToSvg(doc, node.id)}</code>
-            </pre>
-          </div>
-        </div>
+        <DevInspectPanel
+          doc={doc}
+          node={node}
+          hoveredNode={props.hoveredNodeId ? doc.nodes[props.hoveredNodeId] : null}
+          focusNodeId={props.focusNodeId}
+          onToggleFocus={props.onToggleFocus}
+          versionSnapshots={props.versionSnapshots}
+          onUpdateNode={onUpdateNode}
+          onExportSelection={props.onExportSelection}
+        />
       )}
     </aside>
   );

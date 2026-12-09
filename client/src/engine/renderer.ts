@@ -32,6 +32,7 @@ export interface RenderOptions {
   marqueeBox: WorldBox | null;
   draftPathPoints: PathPoint[];
   editingPathNodeId?: string | null;
+  focusNodeId?: string | null;
   peers: CollaboratorPresence[];
 }
 
@@ -514,7 +515,20 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
   ctx.translate(pan.x, pan.y);
   ctx.scale(zoom, zoom);
 
-  if (page) {
+  if (opts.focusNodeId && doc.nodes[opts.focusNodeId]) {
+    const fNode = doc.nodes[opts.focusNodeId];
+    const pAbs = fNode.parentId ? getAbsoluteBounds(doc.nodes, fNode.parentId) : null;
+    renderNode(
+      ctx,
+      doc,
+      opts.focusNodeId,
+      pAbs ? pAbs.x : 0,
+      pAbs ? pAbs.y : 0,
+      zoom,
+      true,
+      opts.onImageLoad,
+    );
+  } else if (page) {
     for (const rootId of page.rootIds) {
       renderNode(ctx, doc, rootId, 0, 0, zoom, true, opts.onImageLoad);
     }
@@ -538,11 +552,11 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
     const isComponent = node.type === 'component' || node.type === 'instance';
     const accent = isComponent ? '#a855f7' : '#6366f1';
 
-    ctx.strokeStyle = accent;
+    ctx.strokeStyle = opts.mode === 'inspect' ? '#ec4899' : accent;
     ctx.lineWidth = 1.5 / zoom;
     ctx.strokeRect(sb.x, sb.y, sb.width, sb.height);
 
-    if (selectedIds.length === 1) {
+    if (selectedIds.length === 1 && opts.mode !== 'inspect') {
       const handles = getHandlePositions(sb);
       const size = 8 / zoom;
       ctx.fillStyle = '#ffffff';
@@ -586,6 +600,62 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
       ctx.lineWidth = 1.5 / zoom;
       ctx.setLineDash([6 / zoom, 3 / zoom]);
       ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
+      ctx.restore();
+    }
+  }
+
+  // Dev Mode measurement calipers between selected node and hovered sibling/parent
+  if (opts.mode === 'inspect' && selectedIds.length === 1) {
+    const a = getAbsoluteBounds(doc.nodes, selectedIds[0]);
+    const refId =
+      hoveredId && hoveredId !== selectedIds[0]
+        ? hoveredId
+        : doc.nodes[selectedIds[0]]?.parentId ?? null;
+    const b = refId ? getAbsoluteBounds(doc.nodes, refId) : null;
+    if (a && b) {
+      ctx.save();
+      ctx.strokeStyle = '#f43f5e';
+      ctx.fillStyle = '#f43f5e';
+      ctx.lineWidth = 1.2 / zoom;
+      ctx.font = `600 ${10 / zoom}px Inter, system-ui, sans-serif`;
+      const drawMeasure = (x1: number, y1: number, x2: number, y2: number, val: number) => {
+        if (val <= 0) return;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        const label = `${Math.round(val)}`;
+        const mx = (x1 + x2) / 2;
+        const my = (y1 + y2) / 2;
+        const pad = 4 / zoom;
+        const w = ctx.measureText(label).width + pad * 2;
+        const h = 14 / zoom;
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(mx - w / 2, my - h / 2, w, h);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, mx, my);
+      };
+
+      const cy = a.y + a.height / 2;
+      const cx = a.x + a.width / 2;
+      if (b.x > a.x + a.width) {
+        drawMeasure(a.x + a.width, cy, b.x, cy, b.x - (a.x + a.width));
+      } else if (a.x > b.x + b.width) {
+        drawMeasure(b.x + b.width, cy, a.x, cy, a.x - (b.x + b.width));
+      } else if (a.x >= b.x && a.x + a.width <= b.x + b.width) {
+        drawMeasure(b.x, cy, a.x, cy, a.x - b.x);
+        drawMeasure(a.x + a.width, cy, b.x + b.width, cy, b.x + b.width - (a.x + a.width));
+      }
+      if (b.y > a.y + a.height) {
+        drawMeasure(cx, a.y + a.height, cx, b.y, b.y - (a.y + a.height));
+      } else if (a.y > b.y + b.height) {
+        drawMeasure(cx, b.y + b.height, cx, a.y, a.y - (b.y + b.height));
+      } else if (a.y >= b.y && a.y + a.height <= b.y + b.height) {
+        drawMeasure(cx, b.y, cx, a.y, a.y - b.y);
+        drawMeasure(cx, a.y + a.height, cx, b.y + b.height, b.y + b.height - (a.y + a.height));
+      }
       ctx.restore();
     }
   }

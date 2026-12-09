@@ -8,6 +8,7 @@ import {
   validateDesignOperation,
 } from '@craftpad/shared';
 import { buildPdfFromJpeg, exportNodeToCss, exportNodeToSvg, exportPageToSvg } from '../export.js';
+import { formatCssUnit } from '../../components/DevInspectPanel.js';
 import { booleanCombineNodes } from '../boolean.js';
 import {
   computeAutoLayoutPatches,
@@ -1153,6 +1154,23 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
     if (validated.ok) {
       expect(validated.document.nodes['sec_1'].type).toBe('section');
       expect(validated.document.nodes['img_crop'].crop).toEqual({ x: 0.25, y: 0.1, width: 0.6, height: 0.8 });
+    }
+  });
+
+  it('converts CSS inspection units accurately and validates 5-stage Dev Mode statuses', () => {
+    expect(formatCssUnit(32, 'px')).toBe('32px');
+    expect(formatCssUnit(32, 'rem')).toBe('2rem');
+    expect(formatCssUnit(24, 'rem')).toBe('1.5rem');
+    expect(formatCssUnit(360, '%', 1440)).toBe('25%');
+
+    const stages = ['draft', 'in-progress', 'ready-for-dev', 'in-development', 'completed'] as const;
+    for (const status of stages) {
+      const check = validateDesignOperation({
+        type: 'update_node',
+        nodeId: 'frame_main',
+        patch: { devStatus: status },
+      });
+      expect(check.ok).toBe(true);
     }
   });
 });

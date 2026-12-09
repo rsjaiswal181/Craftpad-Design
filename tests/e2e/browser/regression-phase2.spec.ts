@@ -613,3 +613,53 @@ test('BATCH2-UX — Section Tool, Layer Collapse/Expand, Tidy Up Distribution & 
   expect(rects).toHaveLength(2);
   expect(rects[0].y).toBe(rects[1].y);
 });
+
+test('BATCH3-DEVMODE — Dev Mode Read-Only Lock, Unit Conversion (rem/%), Box Model, Focus View & Dev Status', async ({
+  page,
+}) => {
+  await signInBlank(page, 'Batch 3 DevMode QA');
+  const box = (await page.locator('canvas.design-canvas').boundingBox())!;
+  const inspector = page.getByRole('complementary', { name: 'Properties Inspector' });
+
+  // Draw a test button rect inside Desktop 1440
+  await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
+  await page.mouse.move(box.x + 280, box.y + 220);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 440, box.y + 284, { steps: 3 });
+  await page.mouse.up();
+  await page.locator('#node-name').fill('DevBtn');
+  await inspector.getByLabel('Width', { exact: true }).fill('160');
+  await inspector.getByLabel('Height', { exact: true }).fill('64');
+
+  const beforeLockDoc = await fetchProjectDoc(page);
+  const devBtnBefore = Object.values(beforeLockDoc.nodes).find((n) => n.name === 'DevBtn')!;
+
+  // Enter Dev Mode via TopBar button
+  await page.getByRole('button', { name: 'Toggle Dev Mode (Shift+D)' }).click();
+  await expect(page.getByLabel('Developer Mode Indicator')).toContainText('Dev Mode (Read-Only)');
+
+  // Attempt drag on canvas in Dev Mode -> position must remain unchanged!
+  await page.mouse.move(box.x + 320, box.y + 240);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 420, box.y + 340, { steps: 3 });
+  await page.mouse.up();
+
+  const afterDragDoc = await fetchProjectDoc(page);
+  const devBtnAfter = Object.values(afterDragDoc.nodes).find((n) => n.name === 'DevBtn')!;
+  expect(devBtnAfter.x).toBe(devBtnBefore.x);
+  expect(devBtnAfter.y).toBe(devBtnBefore.y);
+
+  // Switch inspect unit to rem and check Box Model renders 10rem × 4rem cleanly
+  await inspector.getByLabel('Inspect Unit').selectOption('rem');
+  await expect(inspector.getByLabel('Visual Box Model')).toContainText('10rem × 4rem');
+
+  // Set ready-for-dev status + Isolate in Focus View + Exit Focus View
+  await inspector.getByLabel('Developer Status').selectOption('ready-for-dev');
+  await inspector.getByRole('button', { name: 'Isolate in Focus View' }).click();
+  await expect(page.getByRole('button', { name: 'Exit Focus View' }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Exit Focus View' }).first().click();
+
+  const finalDevDoc = await fetchProjectDoc(page);
+  const savedBtn = Object.values(finalDevDoc.nodes).find((n) => n.name === 'DevBtn')!;
+  expect(savedBtn.devStatus).toBe('ready-for-dev');
+});
