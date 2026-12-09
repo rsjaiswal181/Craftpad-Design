@@ -255,13 +255,25 @@ function renderNode(
     ctx.translate(-cx, -cy);
   }
 
-  // Frame / Component header label above root containers
-  if (isRoot && (node.type === 'frame' || node.type === 'component')) {
+  // Frame / Section / Component header label above root containers
+  if (isRoot && (node.type === 'frame' || node.type === 'component' || node.type === 'section')) {
     ctx.save();
     ctx.font = `${12 / zoom}px Inter, system-ui, sans-serif`;
-    ctx.fillStyle = node.type === 'component' ? '#c084fc' : '#94a3b8';
-    const prefix = node.type === 'component' ? '❖ ' : '';
-    ctx.fillText(`${prefix}${node.name}`, absX, absY - 8 / zoom);
+    if (node.type === 'section') {
+      const label = node.name;
+      const metrics = ctx.measureText(label);
+      const padX = 8 / zoom;
+      const pillH = 20 / zoom;
+      ctx.fillStyle = 'rgba(51, 65, 85, 0.92)';
+      ctx.fillRect(absX, absY - pillH - 4 / zoom, metrics.width + padX * 2, pillH);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, absX + padX, absY - pillH / 2 - 4 / zoom);
+    } else {
+      ctx.fillStyle = node.type === 'component' ? '#c084fc' : '#94a3b8';
+      const prefix = node.type === 'component' ? '❖ ' : '';
+      ctx.fillText(`${prefix}${node.name}`, absX, absY - 8 / zoom);
+    }
     ctx.restore();
   }
 
@@ -346,7 +358,15 @@ function renderNode(
         ctx.save();
         traceShapePath(ctx, node, absX, absY);
         ctx.clip();
-        ctx.drawImage(img, absX, absY, node.width, node.height);
+        if (node.crop && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          const sx = node.crop.x * img.naturalWidth;
+          const sy = node.crop.y * img.naturalHeight;
+          const sw = Math.max(1, node.crop.width * img.naturalWidth);
+          const sh = Math.max(1, node.crop.height * img.naturalHeight);
+          ctx.drawImage(img, sx, sy, sw, sh, absX, absY, node.width, node.height);
+        } else {
+          ctx.drawImage(img, absX, absY, node.width, node.height);
+        }
         ctx.restore();
       }
     }
@@ -543,6 +563,30 @@ export function renderDesignCanvas(ctx: CanvasRenderingContext2D, opts: RenderOp
         ctx.fill();
         ctx.stroke();
       }
+    }
+  }
+
+  // Enclosing multi-selection bounding box when 2+ layers selected
+  if (selectedIds.length > 1) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const id of selectedIds) {
+      const sb = getAbsoluteBounds(doc.nodes, id, true);
+      if (!sb) continue;
+      minX = Math.min(minX, sb.x);
+      minY = Math.min(minY, sb.y);
+      maxX = Math.max(maxX, sb.x + sb.width);
+      maxY = Math.max(maxY, sb.y + sb.height);
+    }
+    if (Number.isFinite(minX)) {
+      ctx.save();
+      ctx.strokeStyle = '#6366f1';
+      ctx.lineWidth = 1.5 / zoom;
+      ctx.setLineDash([6 / zoom, 3 / zoom]);
+      ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
+      ctx.restore();
     }
   }
 

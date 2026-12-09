@@ -31,6 +31,7 @@ const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9
 
 const VALID_NODE_TYPES = new Set<NodeType>([
   'frame',
+  'section',
   'rect',
   'ellipse',
   'line',
@@ -412,6 +413,14 @@ export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
   }
   const safeImg = sanitizeImageDataUrl(src.imageUrl);
   if (safeImg) patch.imageUrl = safeImg;
+  if (src.crop && typeof src.crop === 'object' && !Array.isArray(src.crop)) {
+    const cr = src.crop as Record<string, unknown>;
+    const cx = Math.max(0, Math.min(0.95, finiteNumber(cr.x, 0)));
+    const cy = Math.max(0, Math.min(0.95, finiteNumber(cr.y, 0)));
+    const cw = Math.max(0.05, Math.min(1 - cx, finiteNumber(cr.width, 1)));
+    const ch = Math.max(0.05, Math.min(1 - cy, finiteNumber(cr.height, 1)));
+    patch.crop = { x: cx, y: cy, width: cw, height: ch };
+  }
   if (
     src.layoutMode === 'none' ||
     src.layoutMode === 'horizontal' ||
@@ -654,6 +663,7 @@ function validateNode(raw: unknown): DesignNode | null {
     ...(patch.sides !== undefined ? { sides: patch.sides } : {}),
     ...(patch.innerRadiusRatio !== undefined ? { innerRadiusRatio: patch.innerRadiusRatio } : {}),
     ...(patch.imageUrl !== undefined ? { imageUrl: patch.imageUrl } : {}),
+    ...(patch.crop !== undefined ? { crop: patch.crop } : {}),
     ...(Array.isArray(r.children)
       ? { children: r.children.filter((c): c is string => isSafeIdentifier(c)) }
       : {}),

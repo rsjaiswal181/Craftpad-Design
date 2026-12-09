@@ -400,6 +400,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
 
     if (
       tool === 'frame' ||
+      tool === 'section' ||
       tool === 'rect' ||
       tool === 'ellipse' ||
       tool === 'line' ||
@@ -407,13 +408,15 @@ export function DesignCanvas(props: DesignCanvasProps) {
       tool === 'polygon' ||
       tool === 'star'
     ) {
-      const parentId = tool === 'frame' ? null : hitTestFrameContainer(doc, wx, wy);
+      const parentId =
+        tool === 'frame' || tool === 'section' ? null : hitTestFrameContainer(doc, wx, wy);
       const parentAbs = parentId ? getAbsoluteBounds(doc.nodes, parentId) : null;
       const id = createId(tool);
       const localX = Math.round(parentAbs ? wx - parentAbs.x : wx);
       const localY = Math.round(parentAbs ? wy - parentAbs.y : wy);
       const labelMap: Record<string, string> = {
         frame: 'Frame',
+        section: 'Section',
         rect: 'Rectangle',
         ellipse: 'Ellipse',
         line: 'Line',
@@ -439,7 +442,7 @@ export function DesignCanvas(props: DesignCanvasProps) {
           visible: true,
           locked: false,
           clipsContent: tool === 'frame',
-          cornerRadius: tool === 'rect' ? 8 : tool === 'frame' ? 12 : 0,
+          cornerRadius: tool === 'rect' ? 8 : tool === 'frame' ? 12 : tool === 'section' ? 10 : 0,
           ...(tool === 'polygon' ? { sides: 3 } : {}),
           ...(tool === 'star' ? { sides: 5, innerRadiusRatio: 0.45 } : {}),
           fills:
@@ -448,7 +451,14 @@ export function DesignCanvas(props: DesignCanvasProps) {
               : [
                   {
                     type: 'solid',
-                    color: tool === 'frame' ? '#ffffff' : tool === 'star' ? '#f59e0b' : '#6366f1',
+                    color:
+                      tool === 'frame'
+                        ? '#ffffff'
+                        : tool === 'section'
+                          ? 'rgba(100, 116, 139, 0.14)'
+                          : tool === 'star'
+                            ? '#f59e0b'
+                            : '#6366f1',
                     opacity: 1,
                     visible: true,
                   },
@@ -456,9 +466,11 @@ export function DesignCanvas(props: DesignCanvasProps) {
           strokes:
             tool === 'line' || tool === 'arrow'
               ? [{ color: '#94a3b8', width: 2, opacity: 1, visible: true }]
-              : [],
+              : tool === 'section'
+                ? [{ color: '#64748b', width: 1.5, opacity: 1, visible: true }]
+                : [],
           effects: [],
-          children: tool === 'frame' ? [] : undefined,
+          children: tool === 'frame' || tool === 'section' ? [] : undefined,
         },
       });
 
@@ -1338,6 +1350,83 @@ export function DesignCanvas(props: DesignCanvasProps) {
           )}
         </div>
       )}
+
+      {/* Canvas Minimap HUD */}
+      {(() => {
+        const roots = (activePage?.rootIds ?? [])
+          .map((rid) => getAbsoluteBounds(doc.nodes, rid, true))
+          .filter((b): b is WorldBox => Boolean(b));
+        if (roots.length === 0) return null;
+        let minX = Math.min(...roots.map((b) => b.x)) - 80;
+        let minY = Math.min(...roots.map((b) => b.y)) - 80;
+        let maxX = Math.max(...roots.map((b) => b.x + b.width)) + 80;
+        let maxY = Math.max(...roots.map((b) => b.y + b.height)) + 80;
+        const spanW = Math.max(100, maxX - minX);
+        const spanH = Math.max(100, maxY - minY);
+        const mapW = 148;
+        const mapH = 92;
+        const scaleM = Math.min(mapW / spanW, mapH / spanH);
+        const canvasEl = canvasRef.current;
+        const viewW = canvasEl?.clientWidth ?? 900;
+        const viewH = canvasEl?.clientHeight ?? 600;
+        const vpX = -pan.x / zoom;
+        const vpY = -pan.y / zoom;
+        const vpW = viewW / zoom;
+        const vpH = viewH / zoom;
+
+        return (
+          <div
+            aria-label="Canvas Minimap"
+            style={{
+              position: 'absolute',
+              right: 12,
+              bottom: 12,
+              width: mapW,
+              height: mapH,
+              background: 'rgba(18, 18, 25, 0.85)',
+              border: '1px solid var(--border-strong)',
+              borderRadius: 8,
+              overflow: 'hidden',
+              cursor: 'crosshair',
+              boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
+            }}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const clickWx = minX + (e.clientX - rect.left) / scaleM;
+              const clickWy = minY + (e.clientY - rect.top) / scaleM;
+              setPan({
+                x: Math.round(viewW / 2 - clickWx * zoom),
+                y: Math.round(viewH / 2 - clickWy * zoom),
+              });
+            }}
+          >
+            <svg width={mapW} height={mapH}>
+              {roots.map((r, i) => (
+                <rect
+                  key={i}
+                  x={(r.x - minX) * scaleM}
+                  y={(r.y - minY) * scaleM}
+                  width={Math.max(3, r.width * scaleM)}
+                  height={Math.max(3, r.height * scaleM)}
+                  fill="rgba(99, 102, 241, 0.35)"
+                  stroke="#818cf8"
+                  strokeWidth={1}
+                />
+              ))}
+              <rect
+                x={(vpX - minX) * scaleM}
+                y={(vpY - minY) * scaleM}
+                width={Math.max(6, vpW * scaleM)}
+                height={Math.max(6, vpH * scaleM)}
+                fill="none"
+                stroke="#f8fafc"
+                strokeWidth={1}
+                opacity={0.75}
+              />
+            </svg>
+          </div>
+        );
+      })()}
     </main>
   );
 }
@@ -1350,7 +1439,7 @@ function hitTestFrameContainer(doc: DesignDocument, wx: number, wy: number): str
     const node = doc.nodes[id];
     if (
       node &&
-      (node.type === 'frame' || node.type === 'component') &&
+      (node.type === 'frame' || node.type === 'component' || node.type === 'section') &&
       node.visible &&
       wx >= node.x &&
       wx <= node.x + node.width &&

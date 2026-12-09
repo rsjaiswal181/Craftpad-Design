@@ -146,6 +146,8 @@
     flex-direction: column;
     min-block-size: 0;
     overflow: hidden;
+    inline-size: 100%;
+    flex: 1;
   }
 
   .inspector {
@@ -155,6 +157,8 @@
     flex-direction: column;
     min-block-size: 0;
     overflow-y: auto;
+    inline-size: 100%;
+    flex: 1;
   }
 
   .canvas-stage {

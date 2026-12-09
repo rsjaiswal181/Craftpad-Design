@@ -1100,4 +1100,59 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
     expect(Object.keys(ds.variableCollections ?? {})).toHaveLength(1);
     expect(Object.keys(ds.components)).toHaveLength(2);
   });
+
+  it('supports section container nodes and clamped normalized image crop metadata', () => {
+    let doc = createEmptyDocument('sec_crop', 'Section & Crop');
+    const pageId = doc.activePageId;
+    doc = applyOperation(doc, {
+      type: 'add_node',
+      pageId,
+      node: {
+        id: 'sec_1',
+        type: 'section',
+        name: 'Checkout Flow Section',
+        parentId: null,
+        x: 50,
+        y: 50,
+        width: 800,
+        height: 500,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [{ type: 'solid', color: 'rgba(100, 116, 139, 0.14)', opacity: 1, visible: true }],
+        strokes: [{ color: '#64748b', width: 1.5, opacity: 1, visible: true }],
+        effects: [],
+        children: ['img_crop'],
+      },
+    });
+    doc = applyOperation(doc, {
+      type: 'add_node',
+      pageId,
+      node: {
+        id: 'img_crop',
+        type: 'image',
+        name: 'Hero Photo',
+        parentId: 'sec_1',
+        x: 20,
+        y: 20,
+        width: 300,
+        height: 200,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        fills: [],
+        strokes: [],
+        effects: [],
+        crop: { x: 0.25, y: 0.1, width: 0.6, height: 0.8 },
+      },
+    });
+    const validated = validateDesignDocument(JSON.parse(JSON.stringify(doc)));
+    expect(validated.ok).toBe(true);
+    if (validated.ok) {
+      expect(validated.document.nodes['sec_1'].type).toBe('section');
+      expect(validated.document.nodes['img_crop'].crop).toEqual({ x: 0.25, y: 0.1, width: 0.6, height: 0.8 });
+    }
+  });
 });

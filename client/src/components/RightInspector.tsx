@@ -34,6 +34,7 @@ interface RightInspectorProps {
   onUngroupSelected?: () => void;
   onAlignSelected?: (align: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
   onDistributeSelected?: (axis: 'horizontal' | 'vertical') => void;
+  onTidyUpSelected?: () => void;
   onBooleanOp?: (op: BooleanOpKind) => void;
   onAddGuide?: (orientation: 'horizontal' | 'vertical', position: number) => void;
   onRemoveGuide?: (guideId: string) => void;
@@ -157,10 +158,19 @@ export function RightInspector(props: RightInspectorProps) {
                   </div>
                 </div>
               )}
-              {selectedIds.length >= 3 && props.onDistributeSelected && (
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button type="button" className="secondary-btn" style={{ flex: 1 }} onClick={() => props.onDistributeSelected?.('horizontal')}>Distribute H</button>
-                  <button type="button" className="secondary-btn" style={{ flex: 1 }} onClick={() => props.onDistributeSelected?.('vertical')}>Distribute V</button>
+              {selectedIds.length >= 2 && (props.onDistributeSelected || props.onTidyUpSelected) && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {selectedIds.length >= 3 && props.onDistributeSelected && (
+                    <>
+                      <button type="button" className="secondary-btn" style={{ flex: 1 }} onClick={() => props.onDistributeSelected?.('horizontal')}>Distribute H</button>
+                      <button type="button" className="secondary-btn" style={{ flex: 1 }} onClick={() => props.onDistributeSelected?.('vertical')}>Distribute V</button>
+                    </>
+                  )}
+                  {props.onTidyUpSelected && (
+                    <button type="button" className="secondary-btn" style={{ flex: 1 }} onClick={props.onTidyUpSelected}>
+                      Tidy Up
+                    </button>
+                  )}
                 </div>
               )}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -665,6 +675,102 @@ export function RightInspector(props: RightInspectorProps) {
               </div>
             )}
           </div>
+
+          {node.type === 'image' && (
+            <div className="panel-section">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 className="panel-title">Image Crop</h3>
+                {node.crop && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ fontSize: 10, padding: '2px 6px' }}
+                    onClick={() => onUpdateNode(node.id, { crop: undefined })}
+                  >
+                    Reset Crop
+                  </button>
+                )}
+              </div>
+              <div className="field-grid">
+                <label className="field-label">
+                  Crop X (%)
+                  <input
+                    type="number"
+                    min={0}
+                    max={90}
+                    className="field-input"
+                    value={Math.round((node.crop?.x ?? 0) * 100)}
+                    onChange={(e) => {
+                      const nx = Math.max(0, Math.min(0.9, Number(e.target.value) / 100));
+                      onUpdateNode(node.id, {
+                        crop: {
+                          x: nx,
+                          y: node.crop?.y ?? 0,
+                          width: Math.min(1 - nx, node.crop?.width ?? 1),
+                          height: node.crop?.height ?? 1,
+                        },
+                      });
+                    }}
+                  />
+                </label>
+                <label className="field-label">
+                  Crop Y (%)
+                  <input
+                    type="number"
+                    min={0}
+                    max={90}
+                    className="field-input"
+                    value={Math.round((node.crop?.y ?? 0) * 100)}
+                    onChange={(e) => {
+                      const ny = Math.max(0, Math.min(0.9, Number(e.target.value) / 100));
+                      onUpdateNode(node.id, {
+                        crop: {
+                          x: node.crop?.x ?? 0,
+                          y: ny,
+                          width: node.crop?.width ?? 1,
+                          height: Math.min(1 - ny, node.crop?.height ?? 1),
+                        },
+                      });
+                    }}
+                  />
+                </label>
+                <label className="field-label">
+                  Crop W (%)
+                  <input
+                    type="number"
+                    min={10}
+                    max={100}
+                    className="field-input"
+                    value={Math.round((node.crop?.width ?? 1) * 100)}
+                    onChange={(e) => {
+                      const curX = node.crop?.x ?? 0;
+                      const nw = Math.max(0.1, Math.min(1 - curX, Number(e.target.value) / 100));
+                      onUpdateNode(node.id, {
+                        crop: { x: curX, y: node.crop?.y ?? 0, width: nw, height: node.crop?.height ?? 1 },
+                      });
+                    }}
+                  />
+                </label>
+                <label className="field-label">
+                  Crop H (%)
+                  <input
+                    type="number"
+                    min={10}
+                    max={100}
+                    className="field-input"
+                    value={Math.round((node.crop?.height ?? 1) * 100)}
+                    onChange={(e) => {
+                      const curY = node.crop?.y ?? 0;
+                      const nh = Math.max(0.1, Math.min(1 - curY, Number(e.target.value) / 100));
+                      onUpdateNode(node.id, {
+                        crop: { x: node.crop?.x ?? 0, y: curY, width: node.crop?.width ?? 1, height: nh },
+                      });
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+          )}
 
           {node.type === 'path' && node.points && node.points.length >= 2 && (
             <div className="panel-section">

@@ -1,5 +1,6 @@
 export type NodeType =
   | 'frame'
+  | 'section'
   | 'rect'
   | 'ellipse'
   | 'line'
@@ -173,6 +174,7 @@ export interface DesignNode {
   sides?: number;
   innerRadiusRatio?: number;
   imageUrl?: string;
+  crop?: { x: number; y: number; width: number; height: number };
   // Auto-layout & responsive constraints
   layoutMode?: LayoutMode;
   layoutWrap?: 'nowrap' | 'wrap';

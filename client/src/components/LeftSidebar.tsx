@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronRight,
   Circle,
   Component,
   CopyPlus,
@@ -10,6 +12,7 @@ import {
   FolderKanban,
   Frame,
   Layers,
+  LayoutPanelTop,
   Lock,
   Palette,
   Plus,
@@ -44,8 +47,11 @@ interface LeftSidebarProps {
   onCreateComponent: () => void;
   onCreateVariant?: (componentId: string, variantName: string) => void;
   onReorderLayer?: (nodeId: string, dir: 'up' | 'down') => void;
+  onReparentLayer?: (nodeId: string, newParentId: string | null, index?: number) => void;
   onGroup?: () => void;
   onUngroup?: () => void;
+  onDuplicateSelected?: () => void;
+  onDeleteSelected?: () => void;
   onUpsertStyle?: (style: DesignStyle) => void;
   onDeleteStyle?: (styleId: string) => void;
   onApplyStyle?: (nodeId: string, kind: StyleKind, styleId: string | null) => void;
@@ -57,6 +63,7 @@ interface LeftSidebarProps {
 
 function NodeIcon({ type }: { type: DesignNode['type'] }) {
   if (type === 'frame') return <Frame size={13} aria-hidden="true" />;
+  if (type === 'section') return <LayoutPanelTop size={13} color="#38bdf8" aria-hidden="true" />;
   if (type === 'ellipse') return <Circle size={13} aria-hidden="true" />;
   if (type === 'polygon') return <Triangle size={13} aria-hidden="true" />;
   if (type === 'star') return <Star size={13} aria-hidden="true" />;
@@ -74,6 +81,9 @@ export function LeftSidebar(props: LeftSidebarProps) {
   const [layerQuery, setLayerQuery] = useState('');
   const [newVarName, setNewVarName] = useState('primary');
   const [newStyleName, setNewStyleName] = useState('Brand Primary');
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [dragLayerId, setDragLayerId] = useState<string | null>(null);
+  const [layerMenu, setLayerMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [renamingPageId, setRenamingPageId] = useState<string | null>(null);
@@ -97,13 +107,50 @@ export function LeftSidebar(props: LeftSidebarProps) {
     const node = doc.nodes[nodeId];
     if (!node || !matchesQuery(nodeId)) return null;
     const isSelected = selectedIds.includes(node.id);
+    const hasChildren = Boolean(node.children && node.children.length > 0);
+    const isCollapsed = collapsedIds.has(node.id) && !normalizedQuery;
+    const isContainer =
+      node.type === 'frame' ||
+      node.type === 'section' ||
+      node.type === 'group' ||
+      node.type === 'component';
 
     return (
       <div key={node.id}>
         <div
           className={`layer-row ${isSelected ? 'selected' : ''}`}
-          style={{ paddingInlineStart: 8 + depth * 14 }}
+          draggable={renamingId !== node.id}
+          onDragStart={(e) => {
+            setDragLayerId(node.id);
+            e.dataTransfer.setData('text/plain', node.id);
+          }}
+          onDragOver={(e) => {
+            if (dragLayerId && dragLayerId !== node.id) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            const sourceId = dragLayerId || e.dataTransfer.getData('text/plain');
+            setDragLayerId(null);
+            if (!sourceId || sourceId === node.id || !props.onReparentLayer) return;
+            if (isContainer) {
+              props.onReparentLayer(sourceId, node.id);
+            } else {
+              const targetParent = node.parentId;
+              const siblingList = targetParent
+                ? doc.nodes[targetParent]?.children ?? []
+                : activePage.rootIds;
+              const idx = siblingList.indexOf(node.id);
+              props.onReparentLayer(sourceId, targetParent, idx >= 0 ? idx : undefined);
+            }
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            props.onSelect([node.id]);
+            setLayerMenu({ nodeId: node.id, x: e.clientX, y: e.clientY });
+          }}
+          style={{ paddingInlineStart: 6 + depth * 14 }}
           onClick={(e) => {
+            setLayerMenu(null);
             if (e.shiftKey) {
               const next = isSelected
                 ? selectedIds.filter((id) => id !== node.id)
@@ -114,6 +161,31 @@ export function LeftSidebar(props: LeftSidebarProps) {
             }
           }}
         >
+          {hasChildren ? (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ minInlineSize: 16, minBlockSize: 16, paddingInline: 0 }}
+              aria-label={isCollapsed ? `Expand ${node.name}` : `Collapse ${node.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setCollapsedIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(node.id)) next.delete(node.id);
+                  else next.add(node.id);
+                  return next;
+                });
+              }}
+            >
+              {isCollapsed ? (
+                <ChevronRight size={11} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={11} aria-hidden="true" />
+              )}
+            </button>
+          ) : (
+            <span style={{ display: 'inline-block', inlineSize: 16, flexShrink: 0 }} />
+          )}
           <NodeIcon type={node.type} />
           {renamingId === node.id ? (
             <input
@@ -215,13 +287,98 @@ export function LeftSidebar(props: LeftSidebarProps) {
             {node.visible ? <Eye size={12} aria-hidden="true" /> : <EyeOff size={12} aria-hidden="true" />}
           </button>
         </div>
-        {node.children?.map((cid) => renderLayerTree(cid, depth + 1))}
+        {!isCollapsed && node.children?.map((cid) => renderLayerTree(cid, depth + 1))}
       </div>
     );
   };
 
   return (
-    <aside className="sidebar" aria-label="Layers and Assets">
+    <aside className="sidebar" aria-label="Layers and Assets" onClick={() => setLayerMenu(null)}>
+      {layerMenu && doc.nodes[layerMenu.nodeId] && (
+        <div
+          role="menu"
+          aria-label="Layer Context Menu"
+          style={{
+            position: 'fixed',
+            left: layerMenu.x,
+            top: layerMenu.y,
+            zIndex: 50,
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border-strong)',
+            borderRadius: 8,
+            padding: 4,
+            minWidth: 160,
+            boxShadow: '0 12px 28px rgba(0,0,0,0.45)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+          }}
+        >
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              const n = doc.nodes[layerMenu.nodeId];
+              setRenamingId(n.id);
+              setRenameDraft(n.name);
+              setLayerMenu(null);
+            }}
+          >
+            Rename Layer
+          </button>
+          {props.onDuplicateSelected && (
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                props.onSelect([layerMenu.nodeId]);
+                props.onDuplicateSelected?.();
+                setLayerMenu(null);
+              }}
+            >
+              Duplicate
+            </button>
+          )}
+          {props.onReorderLayer && (
+            <>
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  props.onReorderLayer?.(layerMenu.nodeId, 'up');
+                  setLayerMenu(null);
+                }}
+              >
+                Bring Forward
+              </button>
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  props.onReorderLayer?.(layerMenu.nodeId, 'down');
+                  setLayerMenu(null);
+                }}
+              >
+                Send Backward
+              </button>
+            </>
+          )}
+          {props.onDeleteSelected && (
+            <button
+              type="button"
+              className="menu-item"
+              style={{ color: 'var(--danger)' }}
+              onClick={() => {
+                props.onSelect([layerMenu.nodeId]);
+                props.onDeleteSelected?.();
+                setLayerMenu(null);
+              }}
+            >
+              Delete Layer
+            </button>
+          )}
+        </div>
+      )}
       <div className="panel-section">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <h2 className="panel-title">Pages</h2>

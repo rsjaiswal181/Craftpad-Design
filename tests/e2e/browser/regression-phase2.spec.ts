@@ -571,3 +571,45 @@ test('UX-01 — Workspace Search Filter, Design System Starter Template & In-App
   await searchBox.fill('NonExistentQuery999');
   await expect(page.getByText(/No projects matching "NonExistentQuery999"/)).toBeVisible();
 });
+
+test('BATCH2-UX — Section Tool, Layer Collapse/Expand, Tidy Up Distribution & Canvas Minimap', async ({
+  page,
+}) => {
+  await signInBlank(page, 'Batch 2 UX QA');
+  const box = (await page.locator('canvas.design-canvas').boundingBox())!;
+
+  // Draw a Section around the upper-right workspace
+  await page.getByRole('button', { name: 'Section (Shift+X)', exact: true }).click();
+  await page.mouse.move(box.x + 120, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 480, box.y + 340, { steps: 3 });
+  await page.mouse.up();
+
+  // Draw 2 rects inside Section and verify Collapse/Expand chevron + Tidy Up + Canvas Minimap
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
+    await page.mouse.move(box.x + 160 + i * 110, box.y + 130 + i * 25);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 220 + i * 110, box.y + 190 + i * 25, { steps: 3 });
+    await page.mouse.up();
+  }
+
+  // Collapse & Expand Section in LeftSidebar
+  await expect(page.getByLabel('Canvas Minimap')).toBeVisible();
+  const collapseBtn = page.getByRole('button', { name: 'Collapse Section' });
+  await expect(collapseBtn).toBeVisible();
+  await collapseBtn.click();
+  await expect(page.getByRole('button', { name: 'Expand Section' })).toBeVisible();
+  await page.getByRole('button', { name: 'Expand Section' }).click();
+
+  // Select both rectangles & click Tidy Up
+  const rectRows = page.locator('.layer-row', { hasText: /^Rectangle/ });
+  await rectRows.first().click();
+  await rectRows.nth(1).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: 'Tidy Up', exact: true }).click();
+
+  const b2Doc = await fetchProjectDoc(page);
+  const rects = Object.values(b2Doc.nodes).filter((n) => n.type === 'rect');
+  expect(rects).toHaveLength(2);
+  expect(rects[0].y).toBe(rects[1].y);
+});

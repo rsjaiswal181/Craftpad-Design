@@ -25,6 +25,7 @@ import {
 export type ActiveTool =
   | 'select'
   | 'frame'
+  | 'section'
   | 'rect'
   | 'ellipse'
   | 'line'
@@ -1059,6 +1060,66 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     [selectedIds, sendOp],
   );
 
+  const tidyUpSelected = useCallback(() => {
+    const current = docRef.current;
+    if (!current || selectedIds.length < 2) return;
+    const items = selectedIds
+      .map((id) => ({ id, node: current.nodes[id], abs: getAbsoluteBounds(current.nodes, id) }))
+      .filter(
+        (item): item is { id: string; node: DesignNode; abs: NonNullable<ReturnType<typeof getAbsoluteBounds>> } =>
+          Boolean(item.node && item.abs && !item.node.locked),
+      );
+    if (items.length < 2) return;
+    items.sort((a, b) =>
+      Math.abs(a.abs.y - b.abs.y) < 36 ? a.abs.x - b.abs.x : a.abs.y - b.abs.y,
+    );
+    const cols = items.length >= 4 ? Math.ceil(Math.sqrt(items.length)) : items.length;
+    const gap = 24;
+    const startX = Math.min(...items.map((i) => i.abs.x));
+    const startY = Math.min(...items.map((i) => i.abs.y));
+    const updates: Array<{ nodeId: string; patch: Partial<DesignNode> }> = [];
+    let rowY = startY;
+    for (let rStart = 0; rStart < items.length; rStart += cols) {
+      const row = items.slice(rStart, rStart + cols);
+      let curX = startX;
+      let rowMaxH = 0;
+      for (const item of row) {
+        const dx = curX - item.abs.x;
+        const dy = rowY - item.abs.y;
+        updates.push({
+          nodeId: item.id,
+          patch: { x: Math.round(item.node.x + dx), y: Math.round(item.node.y + dy) },
+        });
+        curX += item.abs.width + gap;
+        rowMaxH = Math.max(rowMaxH, item.abs.height);
+      }
+      rowY += rowMaxH + gap;
+    }
+    sendOp({ type: 'batch_update_nodes', updates });
+  }, [selectedIds, sendOp]);
+
+  const reparentLayer = useCallback(
+    (nodeId: string, newParentId: string | null, index?: number) => {
+      const current = docRef.current;
+      if (!current || !current.nodes[nodeId]) return;
+      if (newParentId === nodeId) return;
+      // Guard against cyclic ancestry
+      let walker = newParentId;
+      while (walker && current.nodes[walker]) {
+        if (walker === nodeId) return;
+        walker = current.nodes[walker].parentId;
+      }
+      sendOp({
+        type: 'reparent_node',
+        pageId: current.activePageId,
+        nodeId,
+        newParentId,
+        index,
+      });
+    },
+    [sendOp],
+  );
+
   const copySelected = useCallback(() => {
     const current = docRef.current;
     if (!current || selectedIds.length === 0) return;
@@ -1291,6 +1352,8 @@ export function useDesignStore(projectId: string | null, authenticated = true) {
     deletePage,
     alignSelected,
     distributeSelected,
+    tidyUpSelected,
+    reparentLayer,
     copySelected,
     pasteClipboard,
     versionSnapshots,

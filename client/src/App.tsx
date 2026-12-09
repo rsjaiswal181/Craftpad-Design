@@ -33,6 +33,8 @@ export function App() {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [versionLabel, setVersionLabel] = useState('');
+  const [leftWidth, setLeftWidth] = useState(256);
+  const [rightWidth, setRightWidth] = useState(296);
   const collabDialogRef = useRef<HTMLDialogElement>(null);
   const versionsDialogRef = useRef<HTMLDialogElement>(null);
   const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
@@ -112,6 +114,7 @@ export function App() {
         e.preventDefault();
         store.deleteSelected();
       } else if (!mod && e.key.toLowerCase() === 'v') store.setTool('select');
+      else if (!mod && e.key.toLowerCase() === 'x' && e.shiftKey) store.setTool('section');
       else if (!mod && e.key.toLowerCase() === 'f') store.setTool('frame');
       else if (!mod && e.key.toLowerCase() === 'r') store.setTool('rect');
       else if (!mod && e.key.toLowerCase() === 'o') store.setTool('ellipse');
@@ -397,84 +400,118 @@ export function App() {
         onExportPdf={handleExportPdf}
       />
 
-      <div className="workspace-body">
-        <LeftSidebar
-          doc={activeDoc}
-          selectedIds={store.selectedIds}
-          onSelect={store.updateSelection}
-          onSelectPage={(pageId) => {
-            store.setDoc((prev) => (prev ? { ...prev, activePageId: pageId } : prev));
-            store.updateSelection([]);
-          }}
-          onAddPage={(name) => {
-            const pageId = createId('page');
-            const frameId = createId('frame');
-            store.sendOp({
-              type: 'add_page',
-              page: {
-                id: pageId,
-                name,
-                rootIds: [],
-                backgroundColor: '#18181f',
-              },
-            });
-            store.sendOp(
-              {
-                type: 'add_node',
-                pageId,
-                node: {
-                  id: frameId,
-                  type: 'frame',
-                  name: `${name} Frame`,
-                  parentId: null,
-                  x: 120,
-                  y: 80,
-                  width: 1440,
-                  height: 900,
-                  rotation: 0,
-                  opacity: 1,
-                  visible: true,
-                  locked: false,
-                  clipsContent: true,
-                  cornerRadius: 8,
-                  fills: [{ type: 'solid', color: '#ffffff', opacity: 1, visible: true }],
-                  strokes: [],
-                  effects: [
-                    {
-                      type: 'drop-shadow',
-                      color: 'rgba(15, 23, 42, 0.25)',
-                      offsetX: 0,
-                      offsetY: 16,
-                      blur: 40,
-                      visible: true,
-                    },
-                  ],
-                  children: [],
+      <div
+        className="workspace-body"
+        style={{ gridTemplateColumns: `${leftWidth}px minmax(0, 1fr) ${rightWidth}px` }}
+      >
+        <div style={{ position: 'relative', display: 'flex', minBlockSize: 0 }}>
+          <LeftSidebar
+            doc={activeDoc}
+            selectedIds={store.selectedIds}
+            onSelect={store.updateSelection}
+            onSelectPage={(pageId) => {
+              store.setDoc((prev) => (prev ? { ...prev, activePageId: pageId } : prev));
+              store.updateSelection([]);
+            }}
+            onAddPage={(name) => {
+              const pageId = createId('page');
+              const frameId = createId('frame');
+              store.sendOp({
+                type: 'add_page',
+                page: {
+                  id: pageId,
+                  name,
+                  rootIds: [],
+                  backgroundColor: '#18181f',
                 },
-              },
-              false,
-            );
-            store.setDoc((prev) => (prev ? { ...prev, activePageId: pageId } : prev));
-            store.updateSelection([frameId]);
-            store.zoomToFit();
-          }}
-          onRenamePage={store.renamePage}
-          onDeletePage={store.deletePage}
-          onUpdateNode={store.updateNode}
-          onInstantiateComponent={store.instantiateComponent}
-          onCreateComponent={store.createComponentFromSelection}
-          onCreateVariant={store.createComponentVariant}
-          onReorderLayer={store.reorderLayer}
-          onGroup={store.groupSelected}
-          onUngroup={store.ungroupSelected}
-          onUpsertStyle={store.upsertStyle}
-          onDeleteStyle={store.deleteStyle}
-          onApplyStyle={store.applyStyleToNode}
-          onEnsureThemeCollection={store.ensureDefaultThemeCollection}
-          onSetCollectionMode={store.setCollectionMode}
-          onUpsertVariable={store.upsertVariable}
-          onDeleteVariable={store.deleteVariable}
-        />
+              });
+              store.sendOp(
+                {
+                  type: 'add_node',
+                  pageId,
+                  node: {
+                    id: frameId,
+                    type: 'frame',
+                    name: `${name} Frame`,
+                    parentId: null,
+                    x: 120,
+                    y: 80,
+                    width: 1440,
+                    height: 900,
+                    rotation: 0,
+                    opacity: 1,
+                    visible: true,
+                    locked: false,
+                    clipsContent: true,
+                    cornerRadius: 8,
+                    fills: [{ type: 'solid', color: '#ffffff', opacity: 1, visible: true }],
+                    strokes: [],
+                    effects: [
+                      {
+                        type: 'drop-shadow',
+                        color: 'rgba(15, 23, 42, 0.25)',
+                        offsetX: 0,
+                        offsetY: 16,
+                        blur: 40,
+                        visible: true,
+                      },
+                    ],
+                    children: [],
+                  },
+                },
+                false,
+              );
+              store.setDoc((prev) => (prev ? { ...prev, activePageId: pageId } : prev));
+              store.updateSelection([frameId]);
+              store.zoomToFit();
+            }}
+            onRenamePage={store.renamePage}
+            onDeletePage={store.deletePage}
+            onUpdateNode={store.updateNode}
+            onInstantiateComponent={store.instantiateComponent}
+            onCreateComponent={store.createComponentFromSelection}
+            onCreateVariant={store.createComponentVariant}
+            onReorderLayer={store.reorderLayer}
+            onReparentLayer={store.reparentLayer}
+            onGroup={store.groupSelected}
+            onUngroup={store.ungroupSelected}
+            onDuplicateSelected={store.duplicateSelected}
+            onDeleteSelected={store.deleteSelected}
+            onUpsertStyle={store.upsertStyle}
+            onDeleteStyle={store.deleteStyle}
+            onApplyStyle={store.applyStyleToNode}
+            onEnsureThemeCollection={store.ensureDefaultThemeCollection}
+            onSetCollectionMode={store.setCollectionMode}
+            onUpsertVariable={store.upsertVariable}
+            onDeleteVariable={store.deleteVariable}
+          />
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize Left Sidebar"
+            onPointerDown={(e) => {
+              const startX = e.clientX;
+              const origW = leftWidth;
+              const onMove = (ev: PointerEvent) =>
+                setLeftWidth(Math.max(210, Math.min(420, origW + (ev.clientX - startX))));
+              const onUp = () => {
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+              };
+              window.addEventListener('pointermove', onMove);
+              window.addEventListener('pointerup', onUp);
+            }}
+            style={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              right: -3,
+              width: 6,
+              cursor: 'col-resize',
+              zIndex: 15,
+            }}
+          />
+        </div>
 
         <DesignCanvas
           doc={activeDoc}
@@ -510,34 +547,63 @@ export function App() {
           userProfile={store.userProfile}
         />
 
-        <RightInspector
-          doc={activeDoc}
-          selectedIds={store.selectedIds}
-          mode={store.mode}
-          setMode={store.setMode}
-          editingPathNodeId={store.editingPathNodeId}
-          setEditingPathNodeId={store.setEditingPathNodeId}
-          onUpdateNode={store.updateNode}
-          onDeleteSelected={store.deleteSelected}
-          onDuplicateSelected={store.duplicateSelected}
-          onCreateComponent={store.createComponentFromSelection}
-          onDetachInstance={store.detachSelectedInstance}
-          onGroupSelected={store.groupSelected}
-          onUngroupSelected={store.ungroupSelected}
-          onAlignSelected={store.alignSelected}
-          onDistributeSelected={store.distributeSelected}
-          onBooleanOp={store.applyBooleanOp}
-          onAddGuide={store.addPageGuide}
-          onRemoveGuide={store.removePageGuide}
-          onApplyStyle={store.applyStyleToNode}
-          onCreateStyle={store.createStyleFromNode}
-          onBindVariable={store.bindNodeVariable}
-          onUpdateComponentDef={store.updateComponentDef}
-          onCreateVariant={store.createComponentVariant}
-          onSetInstanceProp={store.setInstanceProp}
-          onSwapInstance={store.swapInstance}
-          onExportSelection={handleExportSelectedAsset}
-        />
+        <div style={{ position: 'relative', display: 'flex', minBlockSize: 0 }}>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize Inspector Sidebar"
+            onPointerDown={(e) => {
+              const startX = e.clientX;
+              const origW = rightWidth;
+              const onMove = (ev: PointerEvent) =>
+                setRightWidth(Math.max(260, Math.min(480, origW - (ev.clientX - startX))));
+              const onUp = () => {
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+              };
+              window.addEventListener('pointermove', onMove);
+              window.addEventListener('pointerup', onUp);
+            }}
+            style={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              left: -3,
+              width: 6,
+              cursor: 'col-resize',
+              zIndex: 15,
+            }}
+          />
+          <RightInspector
+            doc={activeDoc}
+            selectedIds={store.selectedIds}
+            mode={store.mode}
+            setMode={store.setMode}
+            editingPathNodeId={store.editingPathNodeId}
+            setEditingPathNodeId={store.setEditingPathNodeId}
+            onUpdateNode={store.updateNode}
+            onDeleteSelected={store.deleteSelected}
+            onDuplicateSelected={store.duplicateSelected}
+            onCreateComponent={store.createComponentFromSelection}
+            onDetachInstance={store.detachSelectedInstance}
+            onGroupSelected={store.groupSelected}
+            onUngroupSelected={store.ungroupSelected}
+            onAlignSelected={store.alignSelected}
+            onDistributeSelected={store.distributeSelected}
+            onTidyUpSelected={store.tidyUpSelected}
+            onBooleanOp={store.applyBooleanOp}
+            onAddGuide={store.addPageGuide}
+            onRemoveGuide={store.removePageGuide}
+            onApplyStyle={store.applyStyleToNode}
+            onCreateStyle={store.createStyleFromNode}
+            onBindVariable={store.bindNodeVariable}
+            onUpdateComponentDef={store.updateComponentDef}
+            onCreateVariant={store.createComponentVariant}
+            onSetInstanceProp={store.setInstanceProp}
+            onSwapInstance={store.swapInstance}
+            onExportSelection={handleExportSelectedAsset}
+          />
+        </div>
       </div>
 
       <footer

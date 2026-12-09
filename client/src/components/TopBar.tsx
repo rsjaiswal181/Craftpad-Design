@@ -8,6 +8,7 @@ import {
   Hand,
   History,
   ImagePlus,
+  LayoutPanelTop,
   MessageSquare,
   Minus,
   Moon,
@@ -62,6 +63,7 @@ interface TopBarProps {
 const TOOLS: Array<{ id: ActiveTool; label: string; shortcut: string; Icon: typeof Square }> = [
   { id: 'select', label: 'Move', shortcut: 'V', Icon: MousePointer2 },
   { id: 'frame', label: 'Frame', shortcut: 'F', Icon: Frame },
+  { id: 'section', label: 'Section', shortcut: 'Shift+X', Icon: LayoutPanelTop },
   { id: 'rect', label: 'Rectangle', shortcut: 'R', Icon: Square },
   { id: 'ellipse', label: 'Ellipse', shortcut: 'O', Icon: Circle },
   { id: 'line', label: 'Line', shortcut: 'L', Icon: Minus },
@@ -141,6 +143,7 @@ export function TopBar(props: TopBarProps) {
               type="button"
               className="icon-btn"
               aria-label={`${label} (${shortcut})`}
+              title={`${label} (${shortcut})`}
               aria-pressed={tool === id}
               onClick={() => setTool(id)}
             >
