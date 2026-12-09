@@ -552,21 +552,63 @@ export function sanitizeNodePatch(raw: unknown): Partial<DesignNode> {
     patch.interactions = src.interactions
       .slice(0, 12)
       .filter((i): i is Record<string, unknown> => Boolean(i && typeof i === 'object'))
-      .map((i, idx) => ({
-        id: isSafeIdentifier(i.id) ? i.id : `int_${idx}`,
-        trigger: i.trigger === 'on-hover' ? ('on-hover' as const) : ('on-click' as const),
-        action:
-          i.action === 'back'
-            ? ('back' as const)
-            : i.action === 'overlay'
-              ? ('overlay' as const)
-              : ('navigate' as const),
-        targetFrameId: isSafeIdentifier(i.targetFrameId) ? i.targetFrameId : null,
-        transition:
-          i.transition === 'dissolve' || i.transition === 'slide-left'
+      .map((i, idx) => {
+        const trigger =
+          i.trigger === 'on-hover' || i.trigger === 'on-drag' || i.trigger === 'on-key'
+            ? i.trigger
+            : ('on-click' as const);
+        const action =
+          i.action === 'back' || i.action === 'overlay' || i.action === 'set-variable'
+            ? i.action
+            : ('navigate' as const);
+        const transition =
+          i.transition === 'dissolve' ||
+          i.transition === 'slide-left' ||
+          i.transition === 'smart-animate'
             ? i.transition
-            : ('instant' as const),
-      }));
+            : ('instant' as const);
+        const easing =
+          i.easing === 'ease-in-out' || i.easing === 'linear' || i.easing === 'spring'
+            ? i.easing
+            : ('ease-out' as const);
+        const sanitizeVarVal = (v: unknown): VariableValue | undefined => {
+          if (typeof v === 'boolean') return v;
+          if (typeof v === 'number' && Number.isFinite(v)) return v;
+          if (typeof v === 'string') return v.slice(0, 200);
+          return undefined;
+        };
+        const varVal = sanitizeVarVal(i.variableValue);
+        const condVal = sanitizeVarVal(i.conditionValue);
+        return {
+          id: isSafeIdentifier(i.id) ? i.id : `int_${idx}`,
+          trigger,
+          ...(typeof i.keyTrigger === 'string' && i.keyTrigger.trim()
+            ? { keyTrigger: i.keyTrigger.trim().slice(0, 24) }
+            : {}),
+          action,
+          targetFrameId: isSafeIdentifier(i.targetFrameId) ? i.targetFrameId : null,
+          transition,
+          ...(typeof i.durationMs === 'number' && Number.isFinite(i.durationMs)
+            ? { durationMs: Math.max(0, Math.min(3000, Math.round(i.durationMs))) }
+            : {}),
+          easing,
+          ...(isSafeIdentifier(i.variableId) ? { variableId: i.variableId } : {}),
+          ...(varVal !== undefined ? { variableValue: varVal } : {}),
+          ...(isSafeIdentifier(i.conditionVarId) ? { conditionVarId: i.conditionVarId } : {}),
+          ...(condVal !== undefined ? { conditionValue: condVal } : {}),
+        };
+      });
+  }
+  if (
+    src.overflowScroll === 'none' ||
+    src.overflowScroll === 'vertical' ||
+    src.overflowScroll === 'horizontal' ||
+    src.overflowScroll === 'both'
+  ) {
+    patch.overflowScroll = src.overflowScroll;
+  }
+  if (typeof src.prototypeFlowName === 'string') {
+    patch.prototypeFlowName = src.prototypeFlowName.trim().slice(0, 80);
   }
   return patch;
 }
@@ -645,6 +687,10 @@ function validateNode(raw: unknown): DesignNode | null {
     ...(patch.effectStyleId ? { effectStyleId: patch.effectStyleId } : {}),
     ...(patch.gridStyleId ? { gridStyleId: patch.gridStyleId } : {}),
     ...(patch.variableBindings ? { variableBindings: patch.variableBindings } : {}),
+    ...(patch.overflowScroll ? { overflowScroll: patch.overflowScroll } : {}),
+    ...(patch.prototypeFlowName !== undefined && patch.prototypeFlowName !== ''
+      ? { prototypeFlowName: patch.prototypeFlowName }
+      : {}),
     ...(patch.interactions ? { interactions: patch.interactions } : {}),
   };
 }

@@ -108,6 +108,8 @@ export function RightInspector(props: RightInspectorProps) {
       action: 'navigate',
       targetFrameId: defaultTarget,
       transition: 'slide-left',
+      durationMs: 280,
+      easing: 'ease-out',
     };
     onUpdateNode(node.id, {
       interactions: [...(node.interactions ?? []), nextInteraction],
@@ -1408,116 +1410,306 @@ export function RightInspector(props: RightInspectorProps) {
           )}
         </>
       ) : mode === 'prototype' ? (
-        <div className="panel-section">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h3 className="panel-title">Interactions</h3>
-            <button type="button" className="primary-btn" onClick={handleAddInteraction}>
-              + Add Flow
-            </button>
-          </div>
-          {(node.interactions ?? []).length === 0 ? (
-            <p style={{ color: 'var(--text-secondary)', fontSize: 12, margin: 0 }}>
-              No interactions yet. Add a flow to wire this layer to another screen in Prototype mode.
-            </p>
-          ) : (
-            (node.interactions ?? []).map((inter, idx) => (
-              <div
-                key={inter.id}
-                style={{
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 8,
-                  padding: 10,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  background: 'var(--bg-elevated)',
-                }}
-              >
+        <>
+          {(node.type === 'frame' || node.type === 'component') && (
+            <div className="panel-section">
+              <h3 className="panel-title">Frame Flow & Scroll</h3>
+              {!node.parentId && (
                 <label className="field-label">
-                  Trigger
-                  <select
+                  Flow Starting Name
+                  <input
+                    aria-label="Flow Starting Name"
                     className="field-input"
-                    value={inter.trigger}
-                    onChange={(e) => {
-                      const next = [...(node.interactions ?? [])];
-                      next[idx] = { ...inter, trigger: e.target.value as 'on-click' | 'on-hover' };
-                      onUpdateNode(node.id, { interactions: next });
-                    }}
-                  >
-                    <option value="on-click">On Click</option>
-                    <option value="on-hover">On Hover</option>
-                  </select>
+                    value={node.prototypeFlowName ?? ''}
+                    placeholder="e.g. Onboarding Flow"
+                    onChange={(e) =>
+                      onUpdateNode(node.id, { prototypeFlowName: e.target.value }, true, 'flowName')
+                    }
+                  />
                 </label>
-                <label className="field-label">
-                  Action
-                  <select
-                    className="field-input"
-                    value={inter.action}
-                    onChange={(e) => {
-                      const next = [...(node.interactions ?? [])];
-                      next[idx] = { ...inter, action: e.target.value as 'navigate' | 'back' | 'overlay' };
-                      onUpdateNode(node.id, { interactions: next });
-                    }}
-                  >
-                    <option value="navigate">Navigate to Frame</option>
-                    <option value="overlay">Open Frame as Overlay</option>
-                    <option value="back">Navigate Back</option>
-                  </select>
-                </label>
-                {(inter.action === 'navigate' || inter.action === 'overlay') && (
+              )}
+              <label className="field-label">
+                Scroll Overflow
+                <select
+                  aria-label="Scroll Overflow"
+                  className="field-input"
+                  value={node.overflowScroll ?? 'none'}
+                  onChange={(e) =>
+                    onUpdateNode(node.id, {
+                      overflowScroll: e.target.value as 'none' | 'vertical' | 'horizontal' | 'both',
+                    })
+                  }
+                >
+                  <option value="none">No Scrolling</option>
+                  <option value="vertical">Vertical Scroll</option>
+                  <option value="horizontal">Horizontal Scroll</option>
+                  <option value="both">Both Directions</option>
+                </select>
+              </label>
+            </div>
+          )}
+          <div className="panel-section">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 className="panel-title">Interactions</h3>
+              <button type="button" className="primary-btn" onClick={handleAddInteraction}>
+                + Add Flow
+              </button>
+            </div>
+            {(node.interactions ?? []).length === 0 ? (
+              <p style={{ color: 'var(--text-secondary)', fontSize: 12, margin: 0 }}>
+                No interactions yet. Add a flow to wire this layer to another screen in Prototype mode.
+              </p>
+            ) : (
+              (node.interactions ?? []).map((inter, idx) => (
+                <div
+                  key={inter.id}
+                  style={{
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 8,
+                    padding: 10,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    background: 'var(--bg-elevated)',
+                  }}
+                >
                   <label className="field-label">
-                    Target Frame
+                    Trigger
                     <select
                       className="field-input"
-                      value={inter.targetFrameId ?? ''}
+                      value={inter.trigger}
                       onChange={(e) => {
                         const next = [...(node.interactions ?? [])];
-                        next[idx] = { ...inter, targetFrameId: e.target.value || null };
+                        next[idx] = {
+                          ...inter,
+                          trigger: e.target.value as PrototypeInteraction['trigger'],
+                        };
                         onUpdateNode(node.id, { interactions: next });
                       }}
                     >
-                      <option value="">Select destination frame…</option>
-                      {frames.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
+                      <option value="on-click">On Click</option>
+                      <option value="on-hover">On Hover</option>
+                      <option value="on-drag">On Drag</option>
+                      <option value="on-key">Key Press</option>
                     </select>
                   </label>
-                )}
-                <label className="field-label">
-                  Animation
-                  <select
-                    className="field-input"
-                    value={inter.transition}
-                    onChange={(e) => {
-                      const next = [...(node.interactions ?? [])];
-                      next[idx] = {
-                        ...inter,
-                        transition: e.target.value as 'instant' | 'dissolve' | 'slide-left',
-                      };
+                  {inter.trigger === 'on-key' && (
+                    <label className="field-label">
+                      Key Name
+                      <input
+                        aria-label="Trigger Key Name"
+                        className="field-input"
+                        value={inter.keyTrigger ?? 'Enter'}
+                        placeholder="e.g. Enter, ArrowRight, Space"
+                        onChange={(e) => {
+                          const next = [...(node.interactions ?? [])];
+                          next[idx] = { ...inter, keyTrigger: e.target.value };
+                          onUpdateNode(node.id, { interactions: next });
+                        }}
+                      />
+                    </label>
+                  )}
+                  <label className="field-label">
+                    Action
+                    <select
+                      className="field-input"
+                      value={inter.action}
+                      onChange={(e) => {
+                        const next = [...(node.interactions ?? [])];
+                        next[idx] = {
+                          ...inter,
+                          action: e.target.value as PrototypeInteraction['action'],
+                        };
+                        onUpdateNode(node.id, { interactions: next });
+                      }}
+                    >
+                      <option value="navigate">Navigate to Frame</option>
+                      <option value="overlay">Open Frame as Overlay</option>
+                      <option value="back">Navigate Back</option>
+                      <option value="set-variable">Set Variable</option>
+                    </select>
+                  </label>
+                  {(inter.action === 'navigate' || inter.action === 'overlay') && (
+                    <label className="field-label">
+                      Target Frame
+                      <select
+                        className="field-input"
+                        value={inter.targetFrameId ?? ''}
+                        onChange={(e) => {
+                          const next = [...(node.interactions ?? [])];
+                          next[idx] = { ...inter, targetFrameId: e.target.value || null };
+                          onUpdateNode(node.id, { interactions: next });
+                        }}
+                      >
+                        <option value="">Select destination frame…</option>
+                        {frames.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {inter.action === 'set-variable' && (
+                    <div className="field-grid">
+                      <label className="field-label">
+                        Variable
+                        <select
+                          aria-label="Set Variable Target"
+                          className="field-input"
+                          value={inter.variableId ?? ''}
+                          onChange={(e) => {
+                            const next = [...(node.interactions ?? [])];
+                            next[idx] = { ...inter, variableId: e.target.value || undefined };
+                            onUpdateNode(node.id, { interactions: next });
+                          }}
+                        >
+                          <option value="">Select variable…</option>
+                          {Object.values(doc.variables ?? {}).map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="field-label">
+                        New Value
+                        <input
+                          aria-label="New Variable Value"
+                          className="field-input"
+                          value={inter.variableValue !== undefined ? String(inter.variableValue) : ''}
+                          onChange={(e) => {
+                            const next = [...(node.interactions ?? [])];
+                            const raw = e.target.value;
+                            const parsed =
+                              raw === 'true' ? true : raw === 'false' ? false : raw;
+                            next[idx] = { ...inter, variableValue: parsed };
+                            onUpdateNode(node.id, { interactions: next });
+                          }}
+                        />
+                      </label>
+                    </div>
+                  )}
+                  <label className="field-label">
+                    Animation
+                    <select
+                      className="field-input"
+                      value={inter.transition}
+                      onChange={(e) => {
+                        const next = [...(node.interactions ?? [])];
+                        next[idx] = {
+                          ...inter,
+                          transition: e.target.value as PrototypeInteraction['transition'],
+                        };
+                        onUpdateNode(node.id, { interactions: next });
+                      }}
+                    >
+                      <option value="instant">Instant</option>
+                      <option value="dissolve">Dissolve</option>
+                      <option value="slide-left">Slide Left</option>
+                      <option value="smart-animate">Smart Animate</option>
+                    </select>
+                  </label>
+                  {inter.transition !== 'instant' && (
+                    <div className="field-grid">
+                      <label className="field-label">
+                        Duration (ms)
+                        <input
+                          type="number"
+                          min={0}
+                          max={3000}
+                          aria-label="Transition Duration"
+                          className="field-input"
+                          value={inter.durationMs ?? 280}
+                          onChange={(e) => {
+                            const next = [...(node.interactions ?? [])];
+                            next[idx] = {
+                              ...inter,
+                              durationMs: Math.max(0, Math.min(3000, Number(e.target.value))),
+                            };
+                            onUpdateNode(node.id, { interactions: next });
+                          }}
+                        />
+                      </label>
+                      <label className="field-label">
+                        Easing
+                        <select
+                          aria-label="Transition Easing"
+                          className="field-input"
+                          value={inter.easing ?? 'ease-out'}
+                          onChange={(e) => {
+                            const next = [...(node.interactions ?? [])];
+                            next[idx] = {
+                              ...inter,
+                              easing: e.target.value as NonNullable<PrototypeInteraction['easing']>,
+                            };
+                            onUpdateNode(node.id, { interactions: next });
+                          }}
+                        >
+                          <option value="ease-out">Ease Out</option>
+                          <option value="ease-in-out">Ease In/Out</option>
+                          <option value="linear">Linear</option>
+                          <option value="spring">Spring</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  {Object.keys(doc.variables ?? {}).length > 0 && (
+                    <div className="field-grid">
+                      <label className="field-label">
+                        If Variable
+                        <select
+                          aria-label="Condition Variable"
+                          className="field-input"
+                          value={inter.conditionVarId ?? ''}
+                          onChange={(e) => {
+                            const next = [...(node.interactions ?? [])];
+                            next[idx] = { ...inter, conditionVarId: e.target.value || undefined };
+                            onUpdateNode(node.id, { interactions: next });
+                          }}
+                        >
+                          <option value="">Always run</option>
+                          {Object.values(doc.variables ?? {}).map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {inter.conditionVarId && (
+                        <label className="field-label">
+                          Equals
+                          <input
+                            aria-label="Condition Equals Value"
+                            className="field-input"
+                            value={
+                              inter.conditionValue !== undefined ? String(inter.conditionValue) : ''
+                            }
+                            onChange={(e) => {
+                              const next = [...(node.interactions ?? [])];
+                              next[idx] = { ...inter, conditionValue: e.target.value };
+                              onUpdateNode(node.id, { interactions: next });
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => {
+                      const next = (node.interactions ?? []).filter((item) => item.id !== inter.id);
                       onUpdateNode(node.id, { interactions: next });
                     }}
                   >
-                    <option value="instant">Instant</option>
-                    <option value="dissolve">Dissolve</option>
-                    <option value="slide-left">Slide Left</option>
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => {
-                    const next = (node.interactions ?? []).filter((item) => item.id !== inter.id);
-                    onUpdateNode(node.id, { interactions: next });
-                  }}
-                >
-                  Remove Flow
-                </button>
-              </div>
-            ))
-          )}
-        </div>
+                    Remove Flow
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </>
       ) : (
         <div className="panel-section">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

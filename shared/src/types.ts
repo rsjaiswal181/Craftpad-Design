@@ -136,10 +136,17 @@ export interface VariableBindings {
 
 export interface PrototypeInteraction {
   id: string;
-  trigger: 'on-click' | 'on-hover';
-  action: 'navigate' | 'back' | 'overlay';
+  trigger: 'on-click' | 'on-hover' | 'on-drag' | 'on-key';
+  keyTrigger?: string;
+  action: 'navigate' | 'back' | 'overlay' | 'set-variable';
   targetFrameId: string | null;
-  transition: 'instant' | 'dissolve' | 'slide-left';
+  transition: 'instant' | 'dissolve' | 'slide-left' | 'smart-animate';
+  durationMs?: number;
+  easing?: 'ease-out' | 'ease-in-out' | 'linear' | 'spring';
+  variableId?: string;
+  variableValue?: VariableValue;
+  conditionVarId?: string;
+  conditionValue?: VariableValue;
 }
 
 export interface DesignNode {
@@ -212,8 +219,10 @@ export interface DesignNode {
   effectStyleId?: string;
   gridStyleId?: string;
   variableBindings?: VariableBindings;
-  // Prototype interactions
+  // Prototype interactions & scroll/flow metadata
   interactions?: PrototypeInteraction[];
+  overflowScroll?: 'none' | 'vertical' | 'horizontal' | 'both';
+  prototypeFlowName?: string;
 }
 
 export interface DesignGuide {

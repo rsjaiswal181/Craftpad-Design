@@ -456,3 +456,49 @@ test('P2-AL-01 — Advanced Auto Layout: Grid Columns, Absolute Pinning, Respons
   expect(childFill.width).toBeGreaterThan(400);
   expect(childPinned.x).toBe(1380);
 });
+
+test('P3-PROTO-01 — Prototyping Engine: Flows, Overflow Scroll, Key Trigger, Smart Animate, Spring Easing & Device Bezel', async ({
+  page,
+}) => {
+  await signInBlank(page, 'Prototype P3 QA');
+  const inspector = page.getByRole('complementary', { name: 'Properties Inspector' });
+
+  // Rename Screen 1, configure Flow Start Name + Vertical Scroll + Key Trigger + Smart Animate -> second Frame
+  await page.locator('.layer-row', { hasText: 'Desktop 1440' }).click();
+  await page.locator('#node-name').fill('Screen One');
+
+  // Create Screen Two beside Screen One via Frame tool on right side or API-backed duplicate
+  await page.getByRole('button', { name: 'Duplicate Layer' }).click();
+  await page.locator('#node-name').fill('Screen Two');
+  await inspector.getByLabel('X', { exact: true }).fill('1800');
+
+  // Configure Screen One prototype settings & Key Press Smart Animate interaction
+  await page.locator('.layer-row', { hasText: 'Screen One' }).first().click();
+  await page.getByRole('tab', { name: 'Prototype' }).click();
+  await inspector.getByLabel('Flow Starting Name').fill('Main Journey');
+  await inspector.getByLabel('Scroll Overflow').selectOption('vertical');
+  await inspector.getByRole('button', { name: '+ Add Flow' }).click();
+  await inspector.getByLabel('Trigger').selectOption('on-key');
+  await inspector.getByLabel('Trigger Key Name').fill('ArrowRight');
+  await inspector.getByLabel('Animation').selectOption('smart-animate');
+  await inspector.getByLabel('Transition Duration').fill('320');
+  await inspector.getByLabel('Transition Easing').selectOption('spring');
+
+  // Open Prototype Player, pick Phone Bezel, press ArrowRight and verify Smart Animate transition!
+  await page.getByRole('button', { name: 'Present Interactive Prototype' }).click();
+  const dialog = page.locator('dialog[open]');
+  await expect(dialog.getByRole('heading', { name: /Screen One/ })).toBeVisible();
+  await dialog.getByLabel('Device Bezel').selectOption('phone');
+  await expect(dialog.locator('[data-device="phone"]')).toBeVisible();
+
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByRole('heading', { name: /Screen Two/ })).toBeVisible();
+  await expect(dialog.locator('[data-transition="smart-animate"]')).toBeVisible();
+  await expect(dialog.getByText('Transition: smart-animate')).toBeVisible();
+  await expect(dialog.getByText('(320ms)')).toBeVisible();
+
+  // Switch back cleanly and close
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(dialog.getByRole('heading', { name: /Screen One/ })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close Preview' }).click();
+});

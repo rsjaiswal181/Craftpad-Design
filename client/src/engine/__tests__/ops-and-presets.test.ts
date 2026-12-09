@@ -934,4 +934,67 @@ describe('craftPadDesign shared ops, geometry & export coverage', () => {
     expect(cPatches['pin_tr']).toEqual({ x: 440, y: 50 });
     expect(cPatches['stretch_bar']).toEqual({ width: 260, height: 160 }); // width clamped to maxWidth 260
   });
+
+  it('validates and persists extended P3 prototyping interactions, flows, scroll modes & conditional variables', () => {
+    let doc = createEmptyDocument('proto_p3', 'Prototype P3');
+    const pageId = doc.activePageId;
+    const frameA = doc.pages[0].rootIds[0];
+
+    doc = applyOperation(doc, {
+      type: 'update_node',
+      nodeId: frameA,
+      patch: {
+        prototypeFlowName: 'Checkout Flow',
+        overflowScroll: 'vertical',
+        interactions: [
+          {
+            id: 'int_drag',
+            trigger: 'on-drag',
+            action: 'set-variable',
+            targetFrameId: null,
+            transition: 'smart-animate',
+            durationMs: 350,
+            easing: 'spring',
+            variableId: 'var_step',
+            variableValue: 'paid',
+          },
+          {
+            id: 'int_key',
+            trigger: 'on-key',
+            keyTrigger: 'ArrowRight',
+            action: 'navigate',
+            targetFrameId: 'frame_next',
+            transition: 'smart-animate',
+            durationMs: 420,
+            easing: 'ease-in-out',
+            conditionVarId: 'var_step',
+            conditionValue: 'paid',
+          },
+        ],
+      },
+    });
+
+    const roundTrip = validateDesignDocument(JSON.parse(JSON.stringify(doc)));
+    expect(roundTrip.ok).toBe(true);
+    if (!roundTrip.ok) throw new Error(roundTrip.error);
+    const updated = roundTrip.document.nodes[frameA];
+    expect(updated.prototypeFlowName).toBe('Checkout Flow');
+    expect(updated.overflowScroll).toBe('vertical');
+    expect(updated.interactions).toHaveLength(2);
+    expect(updated.interactions?.[0]).toMatchObject({
+      trigger: 'on-drag',
+      action: 'set-variable',
+      variableId: 'var_step',
+      variableValue: 'paid',
+      easing: 'spring',
+    });
+    expect(updated.interactions?.[1]).toMatchObject({
+      trigger: 'on-key',
+      keyTrigger: 'ArrowRight',
+      transition: 'smart-animate',
+      durationMs: 420,
+      conditionVarId: 'var_step',
+      conditionValue: 'paid',
+    });
+  });
 });
