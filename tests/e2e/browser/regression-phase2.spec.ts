@@ -663,3 +663,39 @@ test('BATCH3-DEVMODE — Dev Mode Read-Only Lock, Unit Conversion (rem/%), Box M
   const savedBtn = Object.values(finalDevDoc.nodes).find((n) => n.name === 'DevBtn')!;
   expect(savedBtn.devStatus).toBe('ready-for-dev');
 });
+
+test('BATCH4-CODEGEN — Multi-Target Design-to-Code Generator, Framework Switcher, Preview & ZIP Download', async ({
+  page,
+}) => {
+  await signInBlank(page, 'Batch 4 Codegen QA');
+  const inspector = page.getByRole('complementary', { name: 'Properties Inspector' });
+
+  await page.locator('.layer-row', { hasText: 'Desktop 1440' }).click();
+  await page.getByRole('button', { name: 'Toggle Dev Mode (Shift+D)' }).click();
+  await inspector.getByRole('button', { name: 'Code' }).click();
+
+  await expect(inspector.getByLabel('Design-to-Code Generator')).toBeVisible();
+  await expect(inspector.getByLabel('Generated Code Output')).toContainText('export function');
+
+  // Switch to Tailwind, Flutter, SwiftUI & Jetpack Compose cleanly
+  await inspector.getByLabel('Codegen Framework').selectOption('tailwind');
+  await expect(inspector.getByLabel('Generated Code Output')).toContainText('className=');
+
+  await inspector.getByLabel('Codegen Framework').selectOption('flutter');
+  await expect(inspector.getByLabel('Generated Code Output')).toContainText('StatelessWidget');
+
+  await inspector.getByLabel('Codegen Framework').selectOption('swiftui');
+  await expect(inspector.getByLabel('Generated Code Output')).toContainText('import SwiftUI');
+
+  await inspector.getByLabel('Codegen Framework').selectOption('jetpack-compose');
+  await expect(inspector.getByLabel('Generated Code Output')).toContainText('@Composable');
+
+  // Download generated ZIP and assert PKZIP magic signature
+  await inspector.getByLabel('Codegen Framework').selectOption('html-css');
+  const [zipDl] = await Promise.all([
+    page.waitForEvent('download'),
+    inspector.getByRole('button', { name: 'Download ZIP' }).click(),
+  ]);
+  const zipBytes = await readFile((await zipDl.path())!);
+  expect(zipBytes.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+});

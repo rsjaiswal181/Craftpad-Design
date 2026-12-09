@@ -3,6 +3,7 @@ import { Code2, Copy, Eye, Layers, Sparkles } from 'lucide-react';
 import type { DesignDocument, DesignNode } from '@craftpad/shared';
 import type { VersionSnapshot } from '../state/useDesignStore.js';
 import { exportNodeToCss, exportNodeToSvg } from '../engine/export.js';
+import { CodegenPanel } from './CodegenPanel.js';
 
 export type InspectUnit = 'px' | 'rem' | '%';
 
@@ -542,6 +543,13 @@ export function DevInspectPanel(props: DevInspectPanelProps) {
           )}
         </>
       ) : null}
+
+      {/* Multi-Target Design-to-Code Generator in Code Sub-view */}
+      {subView === 'code' && (
+        <div className="panel-section">
+          <CodegenPanel doc={doc} selectedIds={[node.id]} />
+        </div>
+      )}
 
       {/* Export & Code Blocks (visible in Code sub-view and accessible directly for CSS/SVG inspection) */}
       {props.onExportSelection && (
