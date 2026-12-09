@@ -43,13 +43,13 @@ Official desktop installers for **craftPadDesign v1.1.0** are available directly
 
 ## 2. Feature Overview
 
-- **Infinite Pan/Zoom Canvas (`V` / `H`):** Smooth zooming, space-drag panning, `Shift+Click` multi-selection, marquee box selection, resize handles, inline text editing, and red smart alignment snap guides.
-- **Vector & UI Primitives (`F`, `R`, `O`, `L`, `P`, `T`):** Artboard frames with device presets (`iPhone 16`, `Android Compact`, `Tablet Pro 11"`, `Desktop 1440`, `Web 1280`, `Slide 16:9`), rectangles, ellipses, lines, polyline Pen paths, and customizable typography.
-- **Auto-Layout & Reusable Components:** Configure `Freeform`, `Horizontal`, or `Vertical` auto-layout frames with item spacing and clipping, turn selections into reusable `❖ Components`, and insert instances from the **Assets** panel.
-- **Layers, Pages & CSS Inspect:** Organize multi-page design documents with layer visibility/lock toggles, solid & linear-gradient fills, strokes, drop shadows, dark/light themes, and copy-ready CSS in the **Inspect** tab.
-- **Interactive Prototyping (`Present`):** Wire `On Click` or `On Hover` interactions (`Navigate`, `Back`, `Overlay`) with `Instant`, `Dissolve`, and `Slide Left` transitions and test flows in the live Prototype Preview player.
-- **Real-Time Collaboration & Comments (`C`):** Multi-user WebSocket `/ws` rooms broadcast live colored cursors, selections, incremental design ops, and canvas comment pins.
-- **Cross-Platform Desktop App:** Native Electron multi-tab workspace (`BaseWindow` + sandboxed `WebContentsView`), native `.craftpad` open/save dialogs, `craftpad://` protocol registration, and `⌘K` / `Ctrl+K` Command Palette.
+- **Infinite Pan/Zoom Canvas (`V` / `H`):** Smooth zooming, space-drag panning, `Shift+Click` multi-selection, marquee box selection, multi-select bounding box, resize handles, inline text editing, interactive Canvas Minimap, and smart alignment snap guides.
+- **Figma Migration & Clipboard Bridge:** Import designs directly via Figma REST API v1 (`ImportModal`), SVG DOM vector parser, PNG/JPG/PDF, `figma-plugin/` (`.craftpad.json`), or paste SVG/Figma HTML payloads directly onto the canvas with a persisted Import Quality Report.
+- **Developer Mode (`Shift+D`), 15-Target Codegen & Code Connect:** Read-only engineering inspection lock, visual Box Model, hover distance calipers, Focus View, `px`/`rem`/`%` units, Component Playground, Code Connect mappings, and real-time code generation for React, Next.js, Tailwind, HTML/CSS, JS, Vue, Nuxt, Angular, Svelte, React Native, Flutter, SwiftUI, and Jetpack Compose + ZIP Handoff Packages.
+- **Model Context Protocol (`@craftpad/mcp`):** Independent `stdio` + Bearer-auth Streamable HTTP MCP server letting AI assistants (Claude Desktop, Claude Code, Cursor, VS Code) inspect projects, tokens, and components and generate production code safely.
+- **Vector & UI Primitives (`F`, `Shift+X`, `R`, `O`, `L`, `P`, `T`):** Section containers, artboard frames with device presets, rectangles, ellipses, lines, Bezier Pen paths, Boolean operations, and customizable typography.
+- **Auto-Layout & Design System:** Configure Horizontal/Vertical/Grid auto-layout with wrapping and responsive constraints, extended variables (`color`, `spacing`, `radius`, `shadow`, `typography`) with aliases and Light/Dark modes, and reusable components/variants.
+- **Interactive Prototyping, Collab & Desktop Shell:** Prototype interactions (`On Click`, `On Hover`, `On Drag`, `On Key`), Smart Animate, WebSocket `/ws` live cursors/comments, Electron multi-tab desktop app, and `⌘K` / `Ctrl+K` Command Palette.
 
 ---
 
@@ -89,12 +89,15 @@ A pre-recorded walkthrough video URL has not been published yet. You can launch 
 
 ```text
 Craftpad-Design/
-├── shared/    # @craftpad/shared  — Document graph, deterministic ops, presets & schema validation
-├── server/    # @craftpad/server  — Express 5 REST API, /ws collaboration hub & ProjectStore
-├── client/    # @craftpad/client  — React + Canvas studio, exports & prototype player
-├── desktop/   # @craftpad/desktop — Electron multi-tab shell, native file dialogs & packagers
-├── scripts/   # Repository security, syntax & markdown link checks
-└── docs/      # Getting started, installation, tools, API, security & cloud-readiness docs
+├── shared/         # @craftpad/shared  — Document graph, deterministic ops, codegen IR & Figma/SVG parsers
+├── server/         # @craftpad/server  — Express 5 REST API, /ws collab hub, ProjectStore & Figma API proxy
+├── client/         # @craftpad/client  — React + Canvas studio, Dev Mode, Codegen UI & Handoff exports
+├── desktop/        # @craftpad/desktop — Electron multi-tab shell, native file dialogs & packagers
+├── packages/
+│   └── craftpad-mcp/ # @craftpad/mcp   — Independent stdio + Streamable HTTP MCP server for AI assistants
+├── figma-plugin/   # CraftPad Bridge   — Standalone Figma plugin exporting .craftpad.json bundles
+├── scripts/        # Repository security, syntax & markdown link checks
+└── docs/           # Architecture, Figma import, Dev Mode, MCP setup, Code Connect & QA guides
 ```
 
 Read the full breakdown in [docs/architecture/README.md](docs/architecture/README.md) and [docs/api/README.md](docs/api/README.md).
@@ -171,9 +174,9 @@ Full table: [docs/keyboard-shortcuts/README.md](docs/keyboard-shortcuts/README.m
 
 ## 10. Documentation & Roadmap
 
-- **[Documentation Home](docs/README.md)** | **[User Guide](docs/user-guide/README.md)** | **[Design Tools](docs/design-tools/README.md)** | **[API Reference](docs/api/README.md)** | **[Troubleshooting](docs/troubleshooting/README.md)**
-- **[Release Audit & Roadmap (`v1.0.1`–`v1.0.4+`)](docs/deployment/release-audit-and-roadmap.md):** Planned milestones include signed/notarized installers, Linux `.AppImage`/`.deb` packages, Bezier vector handles, and CRDT sync.
-- **[Cloud Readiness Review](docs/deployment/cloud-readiness.md):** Multi-tenant SaaS target architecture covering OIDC auth, PostgreSQL persistence, S3/GCS assets, workspace RBAC, Redis/CRDT scaling, backups, and monitoring.
+- **[Documentation Home](docs/README.md)** | **[Figma Import Guide](docs/FIGMA_IMPORT_GUIDE.md)** | **[Clipboard Compatibility](docs/CLIPBOARD_COMPATIBILITY.md)** | **[Dev Mode Guide](docs/DEV_MODE_GUIDE.md)**
+- **[Design-to-Code Guide](docs/DESIGN_TO_CODE_GUIDE.md)** | **[Code Connect Guide](docs/CODE_CONNECT_GUIDE.md)** | **[MCP Setup Guide](docs/MCP_SETUP_GUIDE.md)** | **[MCP Tool Reference](docs/MCP_TOOL_REFERENCE.md)**
+- **[v1.2 Acceptance Criteria](docs/V1_2_ACCEPTANCE_CRITERIA.md)** | **[v1.2 Release Readiness](docs/V1_2_RELEASE_READINESS.md)** | **[Cloud Readiness Review](docs/deployment/cloud-readiness.md)**
 
 ---
 

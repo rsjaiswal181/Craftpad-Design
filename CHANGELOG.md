@@ -2,6 +2,20 @@
 
 All notable changes to **craftPadDesign** are documented in this file.
 
+## [1.2.0] — 2026-12-09
+
+### Added (`v1.2.0` — Figma Migration, Dev Mode, Design-to-Code & MCP Platform)
+- **Batch 1 (`640e8b8`) — Audit & Architecture Specs:** Added `V1_2_PRODUCT_ROADMAP.md`, `V1_2_FEATURE_PARITY_MATRIX.md`, `FIGMA_IMPORT_ARCHITECTURE.md`, `DEVELOPER_MODE_ARCHITECTURE.md`, and `MCP_SERVER_ARCHITECTURE.md`.
+- **Batch 2 (`0801ddf`) — Editor UX & Interaction Upgrades:** Added `Section` containers (`Shift+X`), LeftSidebar tree expand/collapse chevrons, drag-and-drop layer reparenting, layer context menu, multi-selection outer bounding box, Tidy Up spacing reflow, Image Crop bounds, resizable sidebars, Canvas Minimap HUD, and accessible toolbar tooltips.
+- **Batch 3 (`a206fe2`) — Developer Mode & Visual Inspect:** Added `Shift+D` TopBar **Dev Mode** toggle locking accidental canvas edits, hover pixel distance calipers, non-mutating `px`/`rem`/`%` unit switcher, interactive Visual Box Model, 7 structured inspect cards, 5-stage `devStatus` workflow, saved version checkpoint property diff, Focus View isolation, and sandboxed Component Playground.
+- **Batch 4 (`181a3e5`) — 15-Target Design-to-Code Engine (`shared/src/codegen/`):** Built semantic AST/emitter supporting `HTML/CSS`, `Vanilla JS`, `React`, `React+TS`, `Next.js`, `Vue 3`, `Nuxt 3`, `Angular`, `Svelte`, `Tailwind CSS`, `React Native`, `React Native+TS`, `Flutter/Dart`, `SwiftUI`, and `Jetpack Compose`, pure PKZIP archive generator (`buildZipArchive`), interactive `CodegenPanel.tsx` file tree, HTML preview, and TypeScript compilation verification (`codegen.test.ts`).
+- **Batch 5 (`c25e7cb`) — Figma API Proxy, SVG Parser & Import Quality Report:** Added `shared/src/import/{figmaMapper,svgParser}.ts`, SSRF-safe server Figma REST API v1 proxy (`server/src/figma.ts`, `POST /api/import/figma`, `POST /api/import/figma/retry-assets`, `POST /api/import/interchange`), `ImportModal.tsx` dashboard supporting `.craftpad.json`, SVG, PNG/JPG, and PDF imports, plus persisted `ImportQualityReport` diagnostics and failed-asset retry.
+- **Batch 6 (`906e3c4`) — Figma Clipboard Parser & Bridge Plugin:** Added canvas `paste` event reconstruction (`client/src/engine/clipboardParser.ts`) turning Figma HTML+SVG, raw SVG, and `.craftpad.json` payloads into editable native nodes (with honest raster-only fallback banners), plus standalone `figma-plugin/` project (`manifest.json`, `extractor.ts`, `ui.html`).
+- **Batch 7 (`9aea182`) — `craftpad-mcp` Server & Security (`packages/craftpad-mcp/`):** Built independent `@craftpad/mcp` package using `@modelcontextprotocol/sdk` (`stdio` + Bearer-authenticated Streamable HTTP transports, `timingSafeEqual` token check, sliding-window rate limiter, `realpath` traversal containment, strict read-only default + `CRAFTPAD_MCP_ALLOW_WRITE` + `explicitApproval`, 30+ Document/Inspection/Asset/Codegen/Code Connect/Write tools, `craftpad://` resources, and 9 reusable prompts).
+- **Batch 8 (`b714c7b`) — Extended Variables & Code Connect:** Added `spacing`, `radius`, `shadow`, `typography` variable types, cycle-guarded `aliasOfVarId` aliases, component library publish toggle & instance usage counters, Code Connect component mapping editor (`DevInspectPanel`), and live import/tag synthesis inside Web & React Native Codegen + MCP tools.
+- **Batch 9 (`be99ced`) — Multi-Scale Exports & Developer Handoff Package:** Added `@1x/@2x/@3x` PNG, JPEG (`JPG`), Batch Frames ZIP, Design Tokens JSON, Component Markdown docs, and full `buildDeveloperHandoffZip` ZIP bundles (`client/src/engine/handoffPackage.ts`).
+- **Batch 10 — Security Audit & Guides:** Upgraded `zod` to `^4.6.7` resolving `GHSA-mrhx-c7xc-m3w5` (`npm audit --audit-level=high` reported 0 vulnerabilities), authored v1.2 user/developer guides, updated parity matrices, and verified full browser + Electron QA suite.
+
 ## [1.1.0] — 2026-12-09
 
 ### Added (`v1.1.0` Professional Design Workflow)

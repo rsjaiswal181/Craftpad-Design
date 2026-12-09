@@ -1,0 +1,14 @@
+# craftPadDesign v1.2.0 — Final Acceptance Criteria & Test Verification
+
+| Requirement | Verified Workflow & Evidence | Status |
+| :--- | :--- | :--- |
+| 1. Migrate existing Figma designs into craftPadDesign | Server Figma REST API proxy (`server/src/figma.ts`), `.craftpad.json` interchange (`parseCraftpadInterchange`), SVG parser (`parseSvgToDocument`), `ImportModal.tsx`, `Import Quality Report` (`import.test.ts`, `figma-import.test.ts`, `BATCH5-IMPORT`) | **PASS** |
+| 2. Edit imported elements natively | Imported pages, frames, Auto Layout props, texts, components/instances, and Bezier SVG vectors deserialize directly into native `DesignNode` records validated by `validateDesignDocument` and editable on canvas | **PASS** |
+| 3. Copy & paste between Figma & craftPadDesign | Browser `paste` event parser (`client/src/engine/clipboardParser.ts`) handles Figma HTML+SVG metadata, raw `<svg>`, interchange JSON, and raster fallback warnings (`clipboard-and-plugin.test.ts`, `BATCH6-CLIPBOARD`); standalone `figma-plugin/` exports `.craftpad.json` | **PASS** |
+| 4. Professional UI design & UX editing | `Section` containers (`Shift+X`), layer tree collapse & DnD reparenting, layer context menu, multi-select bounding box, Tidy Up spacing, Image Crop, Canvas Minimap, resizable sidebars (`BATCH2-UX`) | **PASS** |
+| 5. Exact engineering inspection | **Dev Mode (`Shift+D`)**: box model, hover distance calipers, `px`/`rem`/`%` non-mutating conversion, 7 property cards, 5-stage `devStatus`, saved checkpoint diffs, Component Playground (`BATCH3-DEVMODE`) | **PASS** |
+| 6. Read-only safety in Dev Mode | Pointer draws/drags/resizes lock while `mode === 'inspect'`, with optional Focus View isolation | **PASS** |
+| 7. Multi-target Design-to-Code generation | 15 targets (10 Web + 5 Mobile) in `shared/src/codegen/` + `CodegenPanel.tsx` + TypeScript transpilation test (`codegen.test.ts`, `BATCH4-CODEGEN`) + Code Connect component resolution (`code-connect.test.ts`, `BATCH8-CODECONNECT`) | **PASS** |
+| 8. Export assets & developer handoff packages | Single/multi-scale PNG (`@1x/@2x/@3x`), JPG, SVG, PDF, Batch Frames ZIP, Design Tokens JSON, and full `buildDeveloperHandoffZip` bundle (`handoff.test.ts`, `BATCH9-HANDOFF`) | **PASS** |
+| 9. Compatible AI assistant MCP connection | Independent `@craftpad/mcp` (`packages/craftpad-mcp/`) built with `@modelcontextprotocol/sdk` over `stdio` & Bearer-authenticated Streamable HTTP (`mcp.test.ts`: initialization, tool/resource/prompt discovery, path guard, rate limit, read-only default + explicit write approval) | **PASS** |
+| 10. Security audit & zero high/critical CVEs | `npm audit --audit-level=high` (`0 vulnerabilities`), SSRF-safe Figma URL validator, zero persisted Figma/MCP secrets (`security.test.ts`, `mcp.test.ts`) | **PASS** |

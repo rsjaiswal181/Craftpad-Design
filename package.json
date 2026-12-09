@@ -1,6 +1,6 @@
 {
   "name": "craftpad-design",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "license": "MIT",
   "author": "Ram Sagar Jaiswal (rsjaiswal181)",
@@ -55,7 +55,7 @@
     "test:e2e:browser": "playwright test --project=browser",
     "test:e2e:electron": "playwright test --project=electron",
     "test:e2e": "playwright test",
-    "test": "npm run build:shared && npm --workspace=server test && npm --workspace=client test"
+    "test": "npm run test:integration && npm run test:unit"
   },
   "engines": {
     "node": ">=20.0.0"
