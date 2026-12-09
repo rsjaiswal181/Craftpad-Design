@@ -2,6 +2,28 @@
 
 All notable changes to **craftPadDesign** are documented in this file.
 
+## [1.1.0] — 2026-12-09
+
+### Added (`v1.1.0` Professional Design Workflow)
+- **P0 — Editor Reliability (`825a19c`):**
+  - Rotated AABB geometry (`getAbsoluteBounds(..., includeRotation)`), rotated hit-testing (`hitTestPage`), live top rotation handle dragging with `Shift` 15° snapping, and edge/guide resize snapping (`computeResizeSnap`).
+  - Page lifecycle controls: inline Page double-click rename (`rename_page`) and `delete_page` (safely cascading node/component/comment cleanup while preventing deletion of the last page).
+  - 450 ms keystroke burst Undo coalescing (`updateNode(..., coalesceKey)`) and removal of redundant `structuredClone` allocations on `ProjectStore` (`server/src/store.ts`).
+- **P1 — Design Systems, Styles & Variables (`886fc60`):**
+  - Reusable **Design Styles** (`color`, `text`, `effect`, `grid`) and **Variable Collections** with multi-mode switching (e.g. `Light` / `Dark`) + live `syncAllBoundTokens` propagation across canvas, SVG, and CSS exports.
+  - Per-frame **Layout Grids** (`columns` / `rows` / `grid`) rendered live on Canvas (`renderer.ts`) and configurable via `RightInspector`.
+  - **Component Variants & Properties:** Variant Group + Variant Name metadata, exposed Boolean (`visible`) and Text (`characters`) component properties (`update_component_def`, `set_instance_prop`), and non-destructive `Swap Instance` (`swap_instance`) preserving local overrides and position.
+  - Dedicated **Tokens** tab in `LeftSidebar` (`Tokens`) and style/variable pickers in `RightInspector`.
+- **P2 — Advanced Auto Layout (`b56cf34`):**
+  - Added `'grid'` Auto Layout (`gridColumns`, `gridColumnGap`), `layoutWrap: 'wrap'` multi-line row/column packing, individual 4-side padding controls, `layoutPositioning: 'absolute'` flow exclusion, `minWidth` / `maxWidth` / `minHeight` / `maxHeight` clamping, main-axis `fill` distribution, **bottom-up recursive nested reflow** (`computeRecursiveAutoLayoutPatches`), and freeform frame **Responsive Constraints** (`min`, `max`, `center`, `stretch`, `scale`).
+- **P3 — Interactive Prototyping Engine (`b97e042`):**
+  - Extended `PrototypeInteraction` with `on-drag` and `on-key` (`keyTrigger`) triggers, `set-variable` actions, conditional checks (`conditionVarId` / `conditionValue`), configurable `durationMs` + `easing` (`ease-out`, `ease-in-out`, `linear`, `spring`), and **Smart Animate** shared-layer tweening.
+  - Added named Prototype Flow entry points (`prototypeFlowName`) with flow switcher, frame `overflowScroll` (`vertical`, `horizontal`, `both`), and Phone / Tablet / Browser **Device Bezels** inside `PrototypePlayer`.
+- **P4 — Developer Handoff & Product Experience (`cb236eb`, `48c296e`):**
+  - Upgraded `exportNodeToCss(node, doc)` with full typography, rotation, dashed stroke, variable/style token comments, Flex wrap/alignment, and CSS Grid codegen; added single-node SVG inspector (`exportNodeToSvg`), parent edge spacing offsets (`T/R/B/L`), Selected Asset `@1x PNG` / `@2x PNG` / `SVG` / `PDF` downloads, and persistent `devStatus` + `devNote` engineering annotations.
+  - Added **Design System Starter** (`design-system-starter`) template, Workspace Recent Projects search filter, empty-state guidance, and in-app **Keyboard Shortcuts** dialog (`Command Palette` & status bar button).
+- **Automated Test Expansion:** Expanded to **18** Vitest client unit tests, **10** Vitest server integration/security tests, and **15** Playwright Browser + Electron E2E journeys (`P1-DS-01`, `P2-AL-01`, `P3-PROTO-01`, `P4-HANDOFF-01`, `UX-01`, plus backward-compatibility validation for `v1.0.x` `.craftpad` documents).
+
 ## [1.0.4] — 2026-12-09
 
 ### Fixed (Login Banner & Desktop Verification)

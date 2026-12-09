@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
-  <a href="https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.4"><img src="https://img.shields.io/badge/Release-v1.0.4-indigo.svg" alt="Latest Release v1.0.4" /></a>
+  <a href="https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/Release-v1.1.0-indigo.svg" alt="Latest Release v1.1.0" /></a>
   <a href="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/ci.yml"><img src="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/ci.yml/badge.svg" alt="CI Workflow" /></a>
   <a href="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/security.yml"><img src="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/security.yml/badge.svg" alt="Security Scan" /></a>
 </p>
@@ -26,12 +26,12 @@
 
 ## Download craftPadDesign
 
-Official desktop installers for **craftPadDesign v1.0.4** are available directly on [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.4):
+Official desktop installers for **craftPadDesign v1.1.0** are available directly on [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.1.0):
 
 | Platform | Package | Download |
 | :--- | :--- | :--- |
-| **macOS** (Apple Silicon & Intel Universal) | `craftPadDesign-macOS.dmg` | **[Download for macOS](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.4/craftPadDesign-macOS.dmg)** |
-| **Windows 10 / 11** (64-bit NSIS Installer) | `craftPadDesign-Windows-Setup.exe` | **[Download for Windows](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.4/craftPadDesign-Windows-Setup.exe)** |
+| **macOS** (Apple Silicon & Intel Universal) | `craftPadDesign-macOS.dmg` | **[Download for macOS](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.1.0/craftPadDesign-macOS.dmg)** |
+| **Windows 10 / 11** (64-bit NSIS Installer) | `craftPadDesign-Windows-Setup.exe` | **[Download for Windows](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.1.0/craftPadDesign-Windows-Setup.exe)** |
 
 ---
 

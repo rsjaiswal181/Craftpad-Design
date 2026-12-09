@@ -6,16 +6,16 @@
 
 | Suite | Status | Executed Cases | Runtime | Coverage & Verification Depth |
 | :--- | :--- | :--- | :--- | :--- |
-| **Repository Linter (`npm run lint`)** | **PASS** | `126` files (`37` markdown) | < `1 s` | `.js`/`.mjs` syntax, secret patterns, unsafe DOM sinks, relative markdown link integrity |
+| **Repository Linter (`npm run lint`)** | **PASS** | `129` files (`40` markdown) | < `1 s` | `.js`/`.mjs` syntax, secret patterns, unsafe DOM sinks, relative markdown link integrity |
 | **Workspace Typechecks (`npm run typecheck`)** | **PASS** | `4` workspaces | ~`4 s` | Strict `tsc --noEmit` / `tsc -b --noEmit` across `shared`, `server`, `client`, `desktop` |
-| **Client Unit Tests (`npm run test:unit`)** | **PASS** | **12 / 12** (`3` Vitest files) | `134 ms` | Engine hit-testing, Auto Layout (`Hug`/`Fill`/`space-between`), SVG/CSS/PDF exports, Boolean CSG (`union`/`subtract`/`intersect`/`exclude`), Bézier `C` curves, Guide snapping, XSS sanitizers |
-| **Server Integration & Security (`npm run test:integration`)** | **PASS** | **10 / 10** (`3` Vitest files) | `320 ms` | CRUD persistence, atomic store recovery, CSRF/CORS/CSWSH/rate limits, WS op deduplication & concurrent peer merge convergence |
-| **Playwright Browser E2E (`journeys-t1-t10.spec.ts`)** | **PASS** | **4 / 4** specs (`TEST 1`–`TEST 10`) | `6.1 s` | End-to-end canvas workflows, components, prototyping, PNG/SVG/`%PDF-1.4` verification, restart recovery |
-| **Playwright Phase 2 Regression (`regression-phase2.spec.ts`)** | **PASS** | **3 / 3** deep specs (`REG-01`–`REG-05`) | `9.5 s` | Bézier handles + Vector Edit Mode, Boolean Subtract + Undo/Redo, Rulers & Guides, nested Component child propagation (`3` instances), 1,050-node perf/heap check, repeated exports, 25 rapid edits, mid-edit refresh & offline WS queue convergence |
-| **Playwright Core Studio (`studio.spec.ts`)** | **PASS** | **2 / 2** deep specs | `3.4 s` | Full creation flow + backend `/api/projects/:id` structure assertions, PNG `IHDR` byte dimension validation, SVG attributes, 2-peer WebSocket sync |
-| **Playwright Electron Desktop E2E (`desktop.spec.ts`)** | **PASS** | **1 / 1** Electron shell spec | `1.8 s` | `BaseWindow` + sandboxed `WebContentsView` flags, tab lifecycle, resize relayout, `.craftpad` `open-file` content check, `craftpad://` deep links, `render-process-gone` auto-reload |
-| **Combined Playwright E2E (`npm run test:e2e`)** | **PASS** | **10 / 10** specs | `22.4 s` | 100% pass rate across Chromium + real Electron runtime |
-| **Production Build (`npm run build`)** | **PASS** | `4` workspaces | ~`2 s` | Compiles `shared/dist`, `server/dist`, Vite client (`400.75 kB` JS), and `desktop/dist` |
+| **Client Unit Tests (`npm run test:unit`)** | **PASS** | **18 / 18** (`3` Vitest files) | < `0.3 s` | Rotated AABB & hit-testing, resize snapping, Grid/Wrap/Nested Auto Layout & Constraints, Styles/Variables Light/Dark sync, Variants/Props/Swap, Prototyping schema, Handoff CSS/SVG, 4 Starter Templates, Boolean CSG, XSS sanitizers |
+| **Server Integration & Security (`npm run test:integration`)** | **PASS** | **10 / 10** (`3` Vitest files) | < `0.5 s` | CRUD persistence, atomic store recovery, CSRF/CORS/CSWSH/rate limits, WS op deduplication & concurrent peer merge convergence |
+| **Playwright Browser E2E (`journeys-t1-t10.spec.ts`)** | **PASS** | **4 / 4** specs (`TEST 1`–`TEST 10`) | ~`6 s` | End-to-end canvas workflows, components, prototyping, PNG/SVG/`%PDF-1.4` verification, restart recovery |
+| **Playwright Phase 2 & `v1.1` E2E (`regression-phase2.spec.ts`)** | **PASS** | **8 / 8** deep specs (`REG-01`–`REG-05`, `P1-DS-01`, `P2-AL-01`, `P3-PROTO-01`, `P4-HANDOFF-01`, `UX-01`) | ~`14 s` | Bézier handles + Vector Edit, Boolean Subtract, Guides, nested Component propagation, 1,050-node perf/heap, offline WS convergence, Design System Styles/Variables/Variants/Swap, Grid Auto Layout, Smart Animate/Key Trigger/Bezel, Developer Handoff Inspect/Downloads, Workspace Search + Shortcuts |
+| **Playwright Core Studio (`studio.spec.ts`)** | **PASS** | **2 / 2** deep specs | ~`3.5 s` | Full creation flow + backend `/api/projects/:id` structure assertions, PNG `IHDR` byte dimension validation, SVG attributes, 2-peer WebSocket sync |
+| **Playwright Electron Desktop E2E (`desktop.spec.ts`)** | **PASS** | **1 / 1** Electron shell spec | ~`2 s` | `BaseWindow` + sandboxed `WebContentsView` flags, tab lifecycle, resize relayout, `.craftpad` `open-file` content check, `craftpad://` deep links, `render-process-gone` auto-reload |
+| **Combined Playwright E2E (`npm run test:e2e`)** | **PASS** | **15 / 15** specs | `28.1 s` | 100% pass rate across Chromium + real Electron runtime |
+| **Production Build (`npm run build`)** | **PASS** | `4` workspaces | ~`2 s` | Compiles `shared/dist`, `server/dist`, Vite client (`470.52 kB` JS), and `desktop/dist` |
 | **Dependency Security Audit (`npm audit --audit-level=high`)** | **PASS** | All workspace deps | ~`2 s` | `0` high or critical vulnerabilities |
 
 ## 2. Performance & Stability Measurements (`REG-04` / `REG-05`)

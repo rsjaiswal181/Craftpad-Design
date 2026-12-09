@@ -4,7 +4,7 @@
 
 ## Option 1: Install the Desktop App (Fastest)
 
-1. Download the installer for your platform from [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.0.4):
+1. Download the installer for your platform from [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.1.0):
    - **macOS (Apple Silicon & Intel):** `craftPadDesign-macOS.dmg`
    - **Windows (64-bit):** `craftPadDesign-Windows-Setup.exe`
 2. Install the app (see [Installation Guide](../installation/README.md) for OS-specific steps).

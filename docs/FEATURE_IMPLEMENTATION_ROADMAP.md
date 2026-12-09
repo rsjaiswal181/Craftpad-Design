@@ -18,14 +18,16 @@
 - [x] Components: Multi-layer instance cloning (`sourceNodeId`), live master & child propagation, instance overrides (`overriddenFields`), `Detach Instance`
 - [x] Vector Bézier pen handles (`cp1`/`cp2`), Vector Node Edit Mode (anchor & handle dragging), Smooth Curve, and Boolean operations (`Union` / `Subtract` / `Intersect` / `Exclude` via `boolean.ts`)
 - [x] Persistent horizontal/vertical Page Guides with custom-guide snapping (`set_page_guides`)
-- [ ] Color, Typography & Effect Variables/Styles collections with multi-mode theme tokens
+- [x] Color, Typography & Effect Variables/Styles collections with multi-mode theme tokens (`v1.1.0` — `col_theme`, `Light`/`Dark` modes, `syncAllBoundTokens`)
+- [x] Component Variants, Boolean/Text exposed properties, `Swap Instance` & frame `LayoutGrids` (`v1.1.0`)
+- [x] Advanced Auto Layout: Grid (`gridColumns`), Wrap (`layoutWrap`), 4-side padding, `absolute` positioning, `min`/`max` clamping, bottom-up nested reflow & responsive parent-resize constraints (`v1.1.0`)
 - [ ] Multi-fill, multi-stroke, stroke alignment (inside/center/outside), Inner Shadow, Layer Blur, Background Blur, Radial/Angular gradients
 
-## P3 — Advanced Prototyping, Collaboration & Handoff (**Significantly Completed**)
-- [x] Prototype runtime: `On Click` / `On Hover` triggers, `Navigate` / `Back` / `Overlay`, `Dissolve` & `Slide Left` animations
-- [x] Export PNG, SVG, `%PDF-1.4`, CSS tokens, and local Version Checkpoints
+## P3 — Advanced Prototyping, Collaboration & Handoff (**Completed `v1.1.0` Core Workflows**)
+- [x] Prototype runtime: `On Click` / `On Hover` / `On Drag` / `Key Press` triggers, `Navigate` / `Back` / `Overlay` / `Set Variable` actions, conditional checks, `Smart Animate` interpolation, configurable easing/duration, named Flows, frame `overflowScroll`, & Device Bezels
+- [x] Developer Handoff & Exports: full typography/grid/token CSS codegen (`exportNodeToCss`), single-node SVG (`exportNodeToSvg`), `@1x`/`@2x` PNG & PDF selected-frame download, spacing offsets, and persistent `devStatus` / `devNote` annotations
 - [x] Idempotent WS `opId` deduplication, concurrent peer convergence & automatic offline op-queue replay on reconnect
-- [ ] Frame-level overflow scrolling, Smart Animate property tweening, SVG DOM parser import, CRDT rich-text character merge
+- [ ] SVG DOM parser import, CRDT rich-text character merge
 
 ## P4 — Platform & Cloud Expansion
 - [ ] Provision Apple Developer ID notarization & Windows Authenticode certificates in GitHub Secrets (`v1.1.0` signed installers)

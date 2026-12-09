@@ -30,6 +30,6 @@
   - macOS DMG: `https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.4/craftPadDesign-macOS.dmg`
   - Windows EXE: `https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.0.4/craftPadDesign-Windows-Setup.exe`
 
-## 4. Go / No-Go Decision
-- **Source & Unsigned Community Beta (`v1.1.0` candidate):** **GO** — All **32** automated checks (**12/12** unit, **10/10** integration, **10/10** Playwright Browser + Electron E2E), lint, typecheck, production build, and `npm audit` (`0` vulnerabilities) pass.
+## 4. Go / No-Go Decision (`v1.1.0`)
+- **Source & Unsigned Community Beta (`v1.1.0`):** **GO** — All **43** automated checks (**18/18** unit, **10/10** integration, **15/15** Playwright Browser + Electron E2E), lint (`129` files), typecheck, production build, and `npm audit --audit-level=high` (`0` vulnerabilities) pass.
 - **Commercial / Consumer Signed Distribution:** **NO-GO until code-signing secrets (Apple Developer ID + notarization; Windows Authenticode) and interactive Windows VM GUI verification are completed.**
