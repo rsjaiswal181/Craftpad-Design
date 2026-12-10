@@ -55,10 +55,24 @@ jobs:
           codesign --verify --deep --strict "/tmp/craftpad-verify/craftPadDesign.app"
           lipo -info "/tmp/craftpad-verify/craftPadDesign.app/Contents/MacOS/craftPadDesign"
           hdiutil detach /tmp/craftpad-verify
+      - name: Verify ZIP extracts and SHA-256 checksums validate
+        run: |
+          rm -rf /tmp/craftpad-zip-verify
+          mkdir -p /tmp/craftpad-zip-verify
+          ditto -x -k desktop/release/craftPadDesign-macOS.zip /tmp/craftpad-zip-verify
+          test -d "/tmp/craftpad-zip-verify/craftPadDesign.app"
+          test -x "/tmp/craftpad-zip-verify/craftPadDesign.app/Contents/MacOS/craftPadDesign"
+          codesign --verify --deep --strict "/tmp/craftpad-zip-verify/craftPadDesign.app"
+          (cd desktop/release && shasum -a 256 -c SHA256SUMS-macOS.txt)
       - uses: actions/upload-artifact@v7
         with:
           name: craftPadDesign-macOS
-          path: desktop/release/craftPadDesign-macOS.dmg
+          path: |
+            desktop/release/craftPadDesign-macOS.dmg
+            desktop/release/craftPadDesign-macOS.zip
+            desktop/release/craftPadDesign-macOS.dmg.sha256
+            desktop/release/craftPadDesign-macOS.zip.sha256
+            desktop/release/SHA256SUMS-macOS.txt
           if-no-files-found: error
 
   build-windows:
@@ -130,43 +144,69 @@ jobs:
           else
             echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
           fi
-      - name: Create GitHub Release with DMG and EXE assets
+      - name: Create GitHub Release with DMG, ZIP, SHA-256 and EXE assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
+          REPO_URL="https://github.com/${{ github.repository }}"
+          MAC_SUMS="$(cat release-artifacts/SHA256SUMS-macOS.txt)"
           cat <<'EOF' > RELEASE_NOTES.md
-          # craftPadDesign — Design. Create. Collaborate.
+          # craftPadDesign __TAG__ — Design. Create. Collaborate.
 
           ## Downloads
-          - **macOS (Universal — Apple Silicon & Intel):** `craftPadDesign-macOS.dmg`
-          - **Windows (64-bit NSIS Installer):** `craftPadDesign-Windows-Setup.exe`
+          - **macOS Universal DMG (Apple Silicon & Intel, macOS 13+):** [craftPadDesign-macOS.dmg](__REPO_URL__/releases/download/__TAG__/craftPadDesign-macOS.dmg)
+          - **macOS Universal ZIP (Apple Silicon & Intel, macOS 13+):** [craftPadDesign-macOS.zip](__REPO_URL__/releases/download/__TAG__/craftPadDesign-macOS.zip)
+          - **macOS SHA-256 Checksums:** [SHA256SUMS-macOS.txt](__REPO_URL__/releases/download/__TAG__/SHA256SUMS-macOS.txt) ([DMG `.sha256`](__REPO_URL__/releases/download/__TAG__/craftPadDesign-macOS.dmg.sha256) · [ZIP `.sha256`](__REPO_URL__/releases/download/__TAG__/craftPadDesign-macOS.zip.sha256))
+          - **Windows (64-bit NSIS Installer):** [craftPadDesign-Windows-Setup.exe](__REPO_URL__/releases/download/__TAG__/craftPadDesign-Windows-Setup.exe)
+          - **macOS Safe Installation Guide:** [docs/MACOS-INSTALLATION.md](__REPO_URL__/blob/__TAG__/docs/MACOS-INSTALLATION.md)
+          - **Source Code Archive:** [__TAG__ Source (tar.gz)](__REPO_URL__/archive/refs/tags/__TAG__.tar.gz)
 
-          ## Highlights (v1.2.1)
+          ## Important macOS Signing Notice
+          This open-source macOS build is distributed without an Apple Developer ID signature and Apple notarization. macOS may display a security warning on first launch. Follow our official installation instructions and download only from this repository.
+
+          ### macOS SHA-256 Checksums
+          ```
+          __MAC_SUMS__
+          ```
+
+          ## Highlights
+          - **Free Open-Source macOS Distribution:** Ships both DMG and ZIP bundles (`com.craftpad.design`, Universal `arm64` + `x86_64`, ad-hoc signed, verified SHA-256 checksums) with zero Gatekeeper bypass tricks
           - **Stabilization & Codegen Visual Fidelity:** Emits `box-sizing: border-box`, translucent `rgba()` fills/gradients, borderless CTA `<button>` styles, and real inline `<svg>` primitives for `path`, `polygon`, `star`, `line`, and `arrow` elements across HTML & React/TSX outputs
           - **Unit-Aware Dev Mode CSS:** `CSS Properties` and **Copy CSS** inside Dev Mode (`Shift+D`) reflect the active `px` / `rem` / `%` inspect unit dynamically without mutating design coordinates
-          - **Aligned `1.2.1` Workspace Packages & Security:** Synchronized all workspace packages (`@craftpad/shared`, `server`, `client`, `desktop`, `@craftpad/mcp`, `craftpad-figma-bridge`) to `1.2.1` with `0` high/critical npm audit findings
           - **Full v1.2 Platform:** Figma API / Bridge Plugin / SVG / Clipboard migration, Dev Mode (`Shift+D`) visual inspect & Code Connect, 15-target Design-to-Code + Handoff ZIP packages, and `@craftpad/mcp` (`stdio` + Bearer Streamable HTTP) server
 
           ## Installation Instructions
-          ### macOS
-          1. Download `craftPadDesign-macOS.dmg`.
-          2. Open the DMG and drag **craftPadDesign** into **Applications**.
-          3. Note: This build is unsigned (no Apple Developer ID notarization). On first launch, right-click **craftPadDesign.app** → **Open** (or allow in **System Settings → Privacy & Security**).
+          ### macOS (Ventura 13+ / Sonoma / Sequoia)
+          1. Verify the SHA-256 checksum using [SHA256SUMS-macOS.txt](__REPO_URL__/releases/download/__TAG__/SHA256SUMS-macOS.txt) (`shasum -a 256 -c SHA256SUMS-macOS.txt`).
+          2. Install **craftPadDesign.app** into **Applications** from either the DMG or extracted ZIP.
+          3. Follow [docs/MACOS-INSTALLATION.md](__REPO_URL__/blob/__TAG__/docs/MACOS-INSTALLATION.md) for Apple's first-launch approval workflow (click **Done** → **System Settings → Privacy & Security → Open Anyway**, or Finder Control-click → **Open** on earlier macOS versions).
 
-          ### Windows
+          ### Windows 10 / 11 (64-bit)
           1. Download `craftPadDesign-Windows-Setup.exe`.
           2. Run the installer (if Windows SmartScreen prompts because the binary is unsigned, choose **More info → Run anyway**).
           3. Launch from the Desktop or Start Menu shortcut (`craftPadDesign`).
 
           ## Known Limitations
-          - Desktop binaries are unsigned/un-notarized community builds.
-          - Collaboration rooms run locally or on your hosted craftPadDesign server instance.
+          - Desktop installers are unsigned/ad-hoc-signed community builds (not Apple Developer ID notarized or Windows Authenticode signed).
+          - Collaboration rooms run locally or on your self-hosted craftPadDesign server instance.
           EOF
+          TAG="$TAG" REPO_URL="$REPO_URL" MAC_SUMS="$MAC_SUMS" node -e '
+            const fs = require("node:fs");
+            let md = fs.readFileSync("RELEASE_NOTES.md", "utf8");
+            md = md.replaceAll("__TAG__", process.env.TAG || "");
+            md = md.replaceAll("__REPO_URL__", process.env.REPO_URL || "");
+            md = md.replaceAll("__MAC_SUMS__", (process.env.MAC_SUMS || "").trim());
+            fs.writeFileSync("RELEASE_NOTES.md", md, "utf8");
+          '
 
           gh release delete "$TAG" --yes || true
           gh release create "$TAG" \
             release-artifacts/craftPadDesign-macOS.dmg \
+            release-artifacts/craftPadDesign-macOS.zip \
+            release-artifacts/craftPadDesign-macOS.dmg.sha256 \
+            release-artifacts/craftPadDesign-macOS.zip.sha256 \
+            release-artifacts/SHA256SUMS-macOS.txt \
             release-artifacts/craftPadDesign-Windows-Setup.exe \
             --title "craftPadDesign $TAG" \
             --notes-file RELEASE_NOTES.md

@@ -2,6 +2,15 @@
 
 All notable changes to **craftPadDesign** are documented in this file.
 
+## [1.2.2] — 2026-12-10
+
+### Added & Changed (`v1.2.2` — Free Open-Source macOS Distribution & Readme Polish)
+- **macOS DMG + ZIP Dual Packaging (`desktop/scripts/package-mac.mjs`):** Preserves Universal (`arm64` + `x86_64`, macOS `13.0+`) `@electron/packager` builds with ad-hoc signing (`codesign --force --deep --sign -`) and `@electron/fuses`, verifies `0755` executable permissions and relative symlinks, packages `craftPadDesign-macOS.zip` via Apple `ditto`, and generates `SHA256SUMS-macOS.txt` + `.sha256` checksum files without requiring paid Apple Developer credentials.
+- **Safe macOS Installation Documentation ([docs/MACOS-INSTALLATION.md](docs/MACOS-INSTALLATION.md)):** Added dedicated guide covering SHA-256 verification, DMG/ZIP installation, honest unsigned/ad-hoc/Developer ID signing distinctions, macOS 15 Sequoia+ **Done → System Settings → Privacy & Security → Open Anyway**, and earlier macOS **Control-click → Open** without disabling Gatekeeper.
+- **GitHub Release Pipeline (`.github/workflows/release.yml`):** Uploads `craftPadDesign-macOS.dmg`, `craftPadDesign-macOS.zip`, `SHA256SUMS-macOS.txt`, individual `.sha256` files, and `craftPadDesign-Windows-Setup.exe` cleanly while preserving existing Windows packaging unchanged.
+- **GitHub Dark-Mode Logo Visibility (`README.md`):** Added `docs/assets/logo-horizontal-dark.png` using `<picture media="(prefers-color-scheme: dark)">` so dark navy `craftPad` branding stays legible in GitHub Dark Mode.
+- **Monorepo Version Alignment:** Aligned all workspace packages (`1.2.2`), `@craftpad/mcp` server version, and distribution links across docs.
+
 ## [1.2.1] — 2026-12-09
 
 ### Fixed (`v1.2.1` — Release Stabilization & Codegen Fidelity)

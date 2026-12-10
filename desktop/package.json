@@ -1,6 +1,6 @@
 {
   "name": "@craftpad/desktop",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "license": "MIT",
   "description": "craftPadDesign Desktop Application — Design. Create. Collaborate.",
@@ -16,7 +16,7 @@
   "build": {
     "appId": "com.craftpad.design",
     "productName": "craftPadDesign",
-    "electronVersion": "35.7.5",
+    "electronVersion": "45.6.1",
     "directories": {
       "output": "release"
     },

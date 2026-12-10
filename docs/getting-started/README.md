@@ -4,8 +4,8 @@
 
 ## Option 1: Install the Desktop App (Fastest)
 
-1. Download the installer for your platform from [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.2.1):
-   - **macOS (Apple Silicon & Intel):** `craftPadDesign-macOS.dmg`
+1. Download the installer for your platform from [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.2.2):
+   - **macOS (Apple Silicon & Intel):** `craftPadDesign-macOS.dmg` or `craftPadDesign-macOS.zip`
    - **Windows (64-bit):** `craftPadDesign-Windows-Setup.exe`
 2. Install the app (see [Installation Guide](../installation/README.md) for OS-specific steps).
 3. Launch **craftPadDesign**, sign in with a display name (or continue as Guest Designer), and open one of the seeded starter templates (**CraftPad Studio Website** or **NovaPay Mobile UI**) or create a blank file.

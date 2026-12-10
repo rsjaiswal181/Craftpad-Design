@@ -1,6 +1,20 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flipFuses, FuseV1Options, FuseVersion } from '@electron/fuses';
 import { packager } from '@electron/packager';
@@ -64,18 +78,64 @@ await flipFuses(appBundle, {
 });
 
 // Re-apply ad-hoc code signature after fuse modification (required by Apple Silicon macOS)
+// This uses no Apple Developer ID certificate and is not notarized.
 execFileSync('codesign', ['--force', '--deep', '--sign', '-', appBundle], {
   stdio: 'inherit',
 });
+execFileSync('codesign', ['--verify', '--deep', '--strict', appBundle], {
+  stdio: 'inherit',
+});
 
-// Assemble macOS DMG staging folder with Applications link and background asset
+// Verify main executable permissions & ensure zero absolute symlinks in the bundle
+const mainExecPath = join(appBundle, 'Contents', 'MacOS', 'craftPadDesign');
+if (!existsSync(mainExecPath)) {
+  throw new Error(`Expected macOS executable missing at ${mainExecPath}`);
+}
+chmodSync(mainExecPath, 0o755);
+const execMode = statSync(mainExecPath).mode;
+if ((execMode & 0o111) === 0) {
+  throw new Error(`Main executable is not executable: ${mainExecPath}`);
+}
+
+function assertNoAbsoluteSymlinks(dir) {
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    const st = lstatSync(full);
+    if (st.isSymbolicLink()) {
+      const target = readlinkSync(full);
+      if (target.startsWith('/')) {
+        throw new Error(`Bundle contains absolute symlink that breaks relocation: ${full} -> ${target}`);
+      }
+    } else if (st.isDirectory()) {
+      assertNoAbsoluteSymlinks(full);
+    }
+  }
+}
+assertNoAbsoluteSymlinks(appBundle);
+
+// Assemble macOS DMG staging folder and ZIP archive
 const dmgStage = resolve(releaseDir, '.dmg-stage');
 const rwDmg = resolve(releaseDir, 'craftPadDesign-rw.dmg');
 const finalDmg = resolve(releaseDir, 'craftPadDesign-macOS.dmg');
+const finalZip = resolve(releaseDir, 'craftPadDesign-macOS.zip');
+const dmgShaPath = resolve(releaseDir, 'craftPadDesign-macOS.dmg.sha256');
+const zipShaPath = resolve(releaseDir, 'craftPadDesign-macOS.zip.sha256');
+const sumsPath = resolve(releaseDir, 'SHA256SUMS-macOS.txt');
 
 rmSync(dmgStage, { recursive: true, force: true });
 rmSync(rwDmg, { force: true });
 rmSync(finalDmg, { force: true });
+rmSync(finalZip, { force: true });
+rmSync(dmgShaPath, { force: true });
+rmSync(zipShaPath, { force: true });
+rmSync(sumsPath, { force: true });
+
+// Package standalone ZIP archive using Apple ditto so resource forks, permissions & symlinks stay intact
+execFileSync(
+  'ditto',
+  ['-c', '-k', '--sequesterRsrc', '--keepParent', appBundle, finalZip],
+  { stdio: 'inherit' },
+);
 mkdirSync(join(dmgStage, '.background'), { recursive: true });
 
 cpSync(appBundle, join(dmgStage, 'craftPadDesign.app'), {
@@ -159,4 +219,23 @@ execFileSync(
 rmSync(rwDmg, { force: true });
 rmSync(dmgStage, { recursive: true, force: true });
 execFileSync('hdiutil', ['verify', finalDmg], { stdio: 'inherit' });
-console.log('Created and verified macOS DMG:', finalDmg);
+
+function sha256File(filePath) {
+  const hash = createHash('sha256');
+  hash.update(readFileSync(filePath));
+  return hash.digest('hex');
+}
+
+const dmgHash = sha256File(finalDmg);
+const zipHash = sha256File(finalZip);
+const dmgLine = `${dmgHash}  ${basename(finalDmg)}\n`;
+const zipLine = `${zipHash}  ${basename(finalZip)}\n`;
+
+writeFileSync(dmgShaPath, dmgLine, 'utf8');
+writeFileSync(zipShaPath, zipLine, 'utf8');
+writeFileSync(sumsPath, `${dmgLine}${zipLine}`, 'utf8');
+
+console.log('Created and verified free open-source macOS artifacts (ad-hoc signed, not notarized):');
+console.log(`- DMG: ${finalDmg} (${statSync(finalDmg).size} bytes, sha256:${dmgHash})`);
+console.log(`- ZIP: ${finalZip} (${statSync(finalZip).size} bytes, sha256:${zipHash})`);
+console.log(`- SHA256 sums: ${sumsPath}`);

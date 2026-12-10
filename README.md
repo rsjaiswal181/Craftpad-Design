@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
-  <a href="https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.2.1"><img src="https://img.shields.io/badge/Release-v1.2.1-indigo.svg" alt="Latest Release v1.2.1" /></a>
+  <a href="https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.2.2"><img src="https://img.shields.io/badge/Release-v1.2.2-indigo.svg" alt="Latest Release v1.2.2" /></a>
   <a href="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/ci.yml"><img src="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/ci.yml/badge.svg" alt="CI Workflow" /></a>
   <a href="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/security.yml"><img src="https://github.com/rsjaiswal181/Craftpad-Design/actions/workflows/security.yml/badge.svg" alt="Security Scan" /></a>
 </p>
@@ -30,12 +30,18 @@
 
 ## Download craftPadDesign
 
-Official desktop installers for **craftPadDesign v1.2.1** are published on [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.2.1):
+Official desktop installers for **craftPadDesign v1.2.2** are published on [GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases/tag/v1.2.2):
 
 | Platform | Package | Download |
 | :--- | :--- | :--- |
-| **macOS** (Apple Silicon & Intel Universal) | `craftPadDesign-macOS.dmg` | **[Download for macOS (v1.2.1)](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.2.1/craftPadDesign-macOS.dmg)** |
-| **Windows 10 / 11** (64-bit NSIS Installer) | `craftPadDesign-Windows-Setup.exe` | **[Download for Windows (v1.2.1)](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.2.1/craftPadDesign-Windows-Setup.exe)** |
+| **macOS** (Apple Silicon & Intel Universal, 13+ · DMG) | `craftPadDesign-macOS.dmg` | **[Download for macOS DMG (v1.2.2)](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.2.2/craftPadDesign-macOS.dmg)** |
+| **macOS** (Apple Silicon & Intel Universal, 13+ · ZIP) | `craftPadDesign-macOS.zip` | **[Download for macOS ZIP (v1.2.2)](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.2.2/craftPadDesign-macOS.zip)** |
+| **Windows 10 / 11** (64-bit NSIS Installer) | `craftPadDesign-Windows-Setup.exe` | **[Download for Windows (v1.2.2)](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.2.2/craftPadDesign-Windows-Setup.exe)** |
+
+> **Open-Source macOS Signing Notice:** This open-source macOS build is distributed without an Apple Developer ID signature and Apple notarization. macOS may display a security warning on first launch. Follow our official installation instructions in **[docs/MACOS-INSTALLATION.md](docs/MACOS-INSTALLATION.md)** and download only from this repository.
+>
+> - **macOS SHA-256 Checksums (`v1.2.2`):** [`SHA256SUMS-macOS.txt`](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.2.2/SHA256SUMS-macOS.txt) ([DMG `.sha256`](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.2.2/craftPadDesign-macOS.dmg.sha256) · [ZIP `.sha256`](https://github.com/rsjaiswal181/Craftpad-Design/releases/download/v1.2.2/craftPadDesign-macOS.zip.sha256))
+> - **Source Code & All Releases:** [`v1.2.2` Source Archive](https://github.com/rsjaiswal181/Craftpad-Design/archive/refs/tags/v1.2.2.tar.gz) · [All GitHub Releases](https://github.com/rsjaiswal181/Craftpad-Design/releases)
 
 ---
 
@@ -112,7 +118,7 @@ Read the full breakdown in [docs/architecture/README.md](docs/architecture/READM
 
 ### Desktop Application Installation
 
-- **macOS (`craftPadDesign-macOS.dmg`):** Download and drag `craftPadDesign.app` into **Applications**. On first launch of an unsigned build, right-click **`craftPadDesign.app` → Open → Open** (v1.0.3 disables cookie encryption on macOS so there is no Keychain password prompt).
+- **macOS (`craftPadDesign-macOS.dmg` / `.zip`):** Open-source **ad-hoc signed** universal binary (`arm64` + `x86_64`, macOS 13+, `com.craftpad.design`). Follow **[docs/MACOS-INSTALLATION.md](docs/MACOS-INSTALLATION.md)** to verify the SHA-256 checksum and complete first-launch approval (**Done → System Settings → Privacy & Security → Open Anyway**, or Control-click → **Open** on earlier macOS versions).
 - **Windows (`craftPadDesign-Windows-Setup.exe`):** Run the NSIS installer (`C:\Program Files\craftPadDesign`), approve **More info → Run anyway** on SmartScreen for unsigned community builds, and launch from Desktop or Start Menu.
 - **Linux / Source Setup:** See [docs/installation/README.md](docs/installation/README.md).
 
